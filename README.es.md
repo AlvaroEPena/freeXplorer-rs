@@ -6,6 +6,8 @@ Una reescritura de [freeXplorer](https://github.com/AlvaroEPena/freeXplorer) que
 
 Se escribió a partir de la documentación pública del sistema de archivos. No lleva código de ninguna otra herramienta.
 
+**Candidata a lanzamiento del fork:** `1.0.0-rc.1` (pre-release). Los paquetes para cada sistema están en la sección **Releases** de este repositorio.
+
 ![freeXplorer-rs en modo claro](screenshots/light.png)
 
 ![freeXplorer-rs en modo oscuro](screenshots/dark.png)
@@ -58,7 +60,7 @@ El botón Install driver se probó en Ubuntu, donde instaló FUSE 3 con apt. Los
 «Escrito, sin ejecutar» significa que compila para ese sistema y que la parte que lee la salida de `diskutil` de macOS está probada con muestras guardadas, pero no he podido ejecutar nada en un Mac todavía. Trátalo como no probado hasta que eso cambie.
 
 
-**GitHub Actions.** El repositorio incluye comprobaciones automáticas de formato, análisis y pruebas en Linux; compilación de todo el workspace en Windows; comprobación de los crates principales en macOS; y fuzzing programado. Estas comprobaciones no prueban discos físicos ni garantizan el montaje en tiempo de ejecución en todos los sistemas operativos. Consulta [docs/es/COMPILAR.md](docs/es/COMPILAR.md#github-actions).
+**GitHub Actions.** El repositorio incluye comprobaciones automáticas de formato, análisis y pruebas en Linux; comprobaciones de compilación nativa ARM64 para Linux y Windows; comprobaciones de compilación en macOS; fuzzing programado; y un workflow de publicación. Al subir una etiqueta de versión como `v1.0.0-rc.1`, se generan paquetes descargables de la CLI y la GUI para Linux x86_64 y ARM64, Windows x86_64 y ARM64, y macOS (Intel x86_64 y Apple Silicon arm64); los seis archivos y sus sumas SHA-256 se adjuntan a una Release de GitHub. Ambas compilaciones de Linux usan Ubuntu 24.04 (glibc 2.39); por tanto, los binarios podrían no ejecutarse en distribuciones con una versión de glibc más antigua. Los binarios de macOS no están firmados ni notarizados; los de Windows no tienen firma Authenticode. Estas compilaciones no prueban discos físicos ni garantizan el montaje en tiempo de ejecución en todos los sistemas operativos o arquitecturas. Consulta [docs/es/COMPILAR.md](docs/es/COMPILAR.md#github-actions).
 
 **Probado sin hardware real.** Las pruebas automáticas (más de quinientas, ejecutadas en Linux) usan archivos de imagen y unidades simuladas, incluidas unas que fallan al leer, que pierden la corriente a mitad de una escritura y que solo aceptan accesos de sectores de 4096 bytes. `fsck --fix` se ejecuta contra miles de volúmenes dañados al azar, y los lectores de lo que viene de un disco, de un archivo de cambios o del archivo de preferencias se someten a fuzzing. Nada de eso sustituye probarlo con un disco real: [PHYSICAL_DISK_TEST_PLAN.es.md](PHYSICAL_DISK_TEST_PLAN.es.md) lista lo que falta por probar.
 
@@ -89,7 +91,7 @@ Para practicar sin arriesgar nada: `freexplorer-rs new-image practica.img --size
 
 ## Qué necesitas
 
-- **Windows 10 u 11, de 64 bits**, para discos reales y montaje. Un controlador gráfico con OpenGL 2 (cualquiera de los últimos diez años), el [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (la mayoría de los PC ya lo tienen; si el programa dice que falta `VCRUNTIME140.dll`, `winget install Microsoft.VCRedist.2015+.x64`), y [WinFsp](https://winfsp.dev) solo para montar (`winget install WinFsp.WinFsp`, o el botón Install driver).
+- **Windows 10 u 11, x64**, o **Windows 11 ARM64** para la compilación ARM64 nativa; todavía falta probar su ejecución en hardware ARM64 real. Necesitas un controlador gráfico con OpenGL 2, el [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) correspondiente a la arquitectura del programa (x64 o ARM64; la mayoría de los PC ya tienen el runtime x64), y [WinFsp](https://winfsp.dev) solo para montar (`winget install WinFsp.WinFsp`, o el botón Install driver). WinFsp también admite Windows ARM64 nativo, además de x64. Si la compilación x64 indica que falta `VCRUNTIME140.dll`, instala `winget install Microsoft.VCRedist.2015+.x64`.
 - **Permisos de administrador** para abrir un disco real. La ventana los pide al arrancar en Windows. En Linux y macOS arráncala con sudo, o en Linux da acceso a tu usuario a un disco con una regla de udev ([cómo](docs/es/COMPILAR.md#usarlo-sin-root-linux)).
 - **Linux:** FUSE 3 (`sudo apt install fuse3`) para montar; el botón Install driver lo instala con apt, dnf, pacman o zypper. Para la ventana, OpenGL y las bibliotecas habituales de escritorio, que cualquier escritorio tiene. Los botones Browse usan `xdg-desktop-portal`; sin él, escribe la ruta.
 - **macOS:** [macFUSE](https://macfuse.github.io), que necesita tu aprobación en Ajustes del Sistema y un reinicio, así que el botón Install driver solo puede abrir su página de descarga.

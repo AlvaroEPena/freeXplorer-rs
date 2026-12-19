@@ -9,9 +9,9 @@ authors.workspace = true
 [dependencies]
 chrono = "0.4.45"
 ctrlc = { version = "3.5.2", features = ["termination"] }
-fx_core = { version = "1.0.0", path = "../fx-core" }
-fx_mount = { version = "1.0.0", path = "../fx-mount" }
-fx_platform = { version = "1.0.0", path = "../fx-platform" }
+fx_core = { version = "1.0.0-rc.1", path = "../fx-core" }
+fx_mount = { version = "1.0.0-rc.1", path = "../fx-mount" }
+fx_platform = { version = "1.0.0-rc.1", path = "../fx-platform" }
 sha2 = "0.11.1"
 
 [target."cfg(unix)".dependencies]

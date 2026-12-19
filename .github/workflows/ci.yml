@@ -60,6 +60,38 @@ jobs:
       - name: Check fuzz-target formatting
         run: cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
 
+  linux-arm64:
+    name: Linux ARM64 · compile the full workspace
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential \
+            libgl1-mesa-dev \
+            libssl-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            pkg-config
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Compile all crates and test targets
+        run: cargo check --workspace --all-targets
+
   windows:
     name: Windows · compile the full workspace
     runs-on: windows-2025
@@ -68,11 +100,47 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v7
 
-      - name: Install LLVM (required by the WinFsp bindings)
+      - name: Locate LLVM (required by the WinFsp bindings)
         shell: pwsh
         run: |
-          choco install llvm --yes --no-progress
-          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
+          if (-not $clang) {
+            choco install llvm --yes --no-progress
+            $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
+          }
+          if (-not $clang) {
+            throw "clang.exe was not found after checking/installing LLVM"
+          }
+          $llvmBin = Split-Path -Parent $clang.Source
+          "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Compile all crates and test targets
+        run: cargo check --workspace --all-targets
+
+  windows-arm64:
+    name: Windows ARM64 · compile the full workspace
+    runs-on: windows-11-arm
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Locate LLVM (required by the WinFsp bindings)
+        shell: pwsh
+        run: |
+          # LLVM is preinstalled on the Windows ARM64 hosted runner.
+          $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
+          if (-not $clang) {
+            throw "clang.exe is not available on the Windows ARM64 runner"
+          }
+          $llvmBin = Split-Path -Parent $clang.Source
+          "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Install Rust (stable)
         uses: dtolnay/rust-toolchain@stable

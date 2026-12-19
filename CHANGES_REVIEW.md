@@ -2,7 +2,13 @@
 
 [English](CHANGES_REVIEW.md) · [Español](CHANGES_REVIEW.es.md)
 
+This fork is preparing its first release candidate, **1.0.0-rc.1**. The workspace package versions, release tag and downloadable archives use the same version. This is a pre-release, not a declaration that every platform or physical-drive operation has been fully validated.
+
 This copy includes fixes and improvements to the source code. It does **not** certify the program for every physical drive: no Xbox 360 drive was tested as part of this review. The project records successful runs of `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` on Linux with Rust 1.100. The declared minimum Rust version is 1.95 because egui 0.37 requires it.
+
+## Release packaging update
+
+The release workflow now also builds native Linux ARM64 (`aarch64-unknown-linux-gnu`) and Windows ARM64 (`aarch64-pc-windows-msvc`) packages on GitHub-hosted ARM64 runners. Linux x86_64 and ARM64 both use Ubuntu 24.04, keeping the glibc baseline consistent across Linux architectures. CI also checks the Linux ARM64 and Windows ARM64 workspace builds on pushes and pull requests. These are compile checks only; runtime behavior on physical ARM64 machines and driver combinations still needs validation.
 
 ## Work-list status
 

@@ -6,6 +6,8 @@ A rewrite of [freeXplorer](https://github.com/AlvaroEPena/freeXplorer) that isn'
 
 It was written from public documentation of the file system. No code from any other tool is in it.
 
+**Fork release candidate:** `1.0.0-rc.1` (pre-release). Download the platform bundles from this repository's **Releases** page.
+
 ![freeXplorer-rs in light mode](screenshots/light.png)
 
 ![freeXplorer-rs in dark mode](screenshots/dark.png)
@@ -59,7 +61,7 @@ The Install driver button was tried on Ubuntu, where it installed FUSE 3 with ap
 "Written, not run yet" means it compiles for that system and the part that reads macOS `diskutil` output is tested on saved samples, but I haven't been able to run any of it on a Mac yet. Treat it as untested until that changes.
 
 
-**GitHub Actions.** The repository includes automated Linux formatting, lint and test checks, a Windows full-workspace compile check, a macOS core/platform check, and scheduled fuzzing. These checks do not exercise physical drives or prove runtime mounting on every operating system. See [docs/BUILDING.md](docs/BUILDING.md#github-actions).
+**GitHub Actions.** The repository includes automated Linux formatting, lint and test checks, native ARM64 compile checks for Linux and Windows, macOS compile checks, scheduled fuzzing, and a release workflow. Pushing a version tag such as `v1.0.0-rc.1` builds downloadable CLI and GUI bundles for Linux x86_64 and ARM64, Windows x86_64 and ARM64, and macOS (Intel x86_64 and Apple silicon arm64), then attaches six archives and their SHA-256 checksums to a GitHub Release. Both Linux builds use Ubuntu 24.04 (glibc 2.39); the resulting binaries may not run on distributions with an older glibc. The macOS binaries are not signed or notarized; the Windows binaries are not Authenticode-signed. These builds do not exercise physical drives or prove runtime mounting on every operating system or CPU architecture. See [docs/BUILDING.md](docs/BUILDING.md#github-actions).
 
 **Tested without real hardware.** The automated tests (more than 500, run on Linux) use image files and simulated drives, including ones that fail reads, lose power half way through a write, and only take 4096-byte-sector accesses. `fsck --fix` is run against thousands of volumes damaged at random, and the readers of what comes from a drive, a changes file or the settings file are fuzzed. None of that replaces trying it on a real drive: [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) lists what is still to be tried.
 
@@ -90,7 +92,7 @@ To practise without risking anything: `freexplorer-rs new-image practice.img --s
 
 ## What you need
 
-- **Windows 10 or 11, 64-bit**, for real drives and mounting. A graphics driver with OpenGL 2 (anything from the last ten years), the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (most PCs have it; if the program says `VCRUNTIME140.dll` is missing, `winget install Microsoft.VCRedist.2015+.x64`), and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the Install driver button).
+- **Windows 10 or 11, x64**, or **Windows 11 ARM64** for the native ARM64 build; ARM64 runtime use still needs testing on real hardware. You need a graphics driver with OpenGL 2, the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) matching the program architecture (x64 or ARM64; most PCs already have the x64 runtime), and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the Install driver button). WinFsp supports native ARM64 Windows as well as x64. If the x64 build reports a missing `VCRUNTIME140.dll`, install `winget install Microsoft.VCRedist.2015+.x64`.
 - **Administrator rights** to open a real drive. The window asks for them when it starts on Windows. On Linux and macOS start it with sudo, or on Linux give your user access to one drive with a udev rule ([how](docs/BUILDING.md#running-without-root-linux)).
 - **Linux:** FUSE 3 (`sudo apt install fuse3`) for mounting; the Install driver button installs it with apt, dnf, pacman or zypper. For the window, OpenGL and the usual desktop libraries, which any desktop has. The Browse buttons use `xdg-desktop-portal`; without one, type the path instead.
 - **macOS:** [macFUSE](https://macfuse.github.io), which needs your approval in System Settings and a restart, so the Install driver button can only open its download page.

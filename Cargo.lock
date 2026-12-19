@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "freexplorer-rs"
-version = "1.0.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "chrono",
  "ctrlc",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "freexplorer-rs-gui"
-version = "1.0.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "chrono",
  "eframe",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "fx_core"
-version = "1.0.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "chrono",
  "getrandom 0.4.3",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "fx_mount"
-version = "1.0.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "chrono",
  "fuser",
@@ -1360,7 +1360,7 @@ dependencies = [
 
 [[package]]
 name = "fx_platform"
-version = "1.0.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "fx_core",
  "libc",

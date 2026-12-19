@@ -4,6 +4,12 @@
 
 Esta copia incorpora correcciones y mejoras al código fuente. No significa que se haya certificado el programa para todas las unidades físicas: nada se probó con un disco Xbox 360 real. Sí se ejecutaron, con Rust 1.100 en Linux, `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` y `cargo test --workspace`, y las tres pasan. Está declarado Rust 1.95 como versión mínima porque lo exige egui 0.37.
 
+Esta versión del fork prepara su primera candidata a lanzamiento, **1.0.0-rc.1**. Las versiones de los paquetes del workspace, la etiqueta y los archivos descargables usan el mismo número. Es una versión preliminar; no significa que todas las plataformas ni todas las operaciones con discos físicos ya estén completamente validadas.
+
+## Ampliación de paquetes de publicación
+
+El workflow de publicación ahora también compila paquetes nativos Linux ARM64 (`aarch64-unknown-linux-gnu`) y Windows ARM64 (`aarch64-pc-windows-msvc`) en runners ARM64 de GitHub. Linux x86_64 y ARM64 usan Ubuntu 24.04 para mantener la misma base de glibc en ambas arquitecturas. CI también comprueba las compilaciones del workspace Linux ARM64 y Windows ARM64 al subir cambios y pull requests. Son comprobaciones de compilación; el comportamiento en equipos ARM64 físicos y con sus controladores todavía requiere validación.
+
 ## Estado de la lista de trabajo
 
 | punto | estado |

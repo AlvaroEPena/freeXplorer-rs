@@ -79,8 +79,9 @@ El fuzzing está programado una vez por semana (domingo a las 05:23 UTC). GitHub
 
 | Workflow | Cuándo se ejecuta | Qué hace |
 |---|---|---|
-| `CI` (`ci.yml`) | Push, pull request o ejecución manual | Linux: formato, Clippy y pruebas del workspace. Windows: compila el workspace y los objetivos de prueba. macOS: comprueba `fx_core` y `fx_platform` (no la capa de montaje de macFUSE). |
+| `CI` (`ci.yml`) | Push, pull request o ejecución manual | Linux x64: formato, Clippy y pruebas del workspace. Linux ARM64 y Windows x64/ARM64: compilan todo el workspace y los objetivos de prueba. macOS: comprueba `fx_core` y `fx_platform` (no la capa de montaje de macFUSE). |
 | `Scheduled fuzzing` (`fuzz.yml`) | Cada semana o manualmente | Ejecuta los cuatro objetivos de fuzzing durante una sesión limitada de 60 segundos cada uno. Si falla y existe una entrada que provoca el fallo, la sube como artefacto disponible durante 14 días. |
+| `Release` (`release.yml`) | Al subir una etiqueta `v*` | Compila paquetes para Linux, Windows, macOS Intel y macOS Apple Silicon, calcula sumas SHA-256 y publica una Release de GitHub. Las etiquetas con guion se marcan como versiones preliminares. |
 
 Una ejecución en verde significa que esas comprobaciones automatizadas pasaron en el runner de GitHub. **No** demuestra que los controladores de montaje funcionen en tiempo de ejecución ni que formatear, restaurar, reparar u otras operaciones de escritura sean seguras en un disco Xbox físico. Sigue el [plan de pruebas con discos físicos](../../PHYSICAL_DISK_TEST_PLAN.es.md).
 
@@ -127,3 +128,53 @@ Después de crear tu fork, puedes cambiarla por la dirección de tu fork, por ej
 - [Configurar un remoto para un fork](https://docs.github.com/es/pull-requests/how-tos/work-with-forks/configuring-a-remote-repository-for-a-fork)
 - [Sincronizar un fork](https://docs.github.com/es/pull-requests/how-tos/work-with-forks/syncing-a-fork)
 - [Habilitar workflows en un fork](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+
+## 8. Publicar una versión y sus ejecutables
+
+Este fork utiliza un workflow que se activa al subir una etiqueta. La versión actual del workspace es `1.0.0-rc.1`;
+la etiqueta de Git correspondiente es `v1.0.0-rc.1`. La `v` forma parte de la etiqueta, no de la versión de los paquetes
+Cargo.
+
+Después de incorporar los cambios de versión a `main`, crea y sube la etiqueta desde tu clon local:
+
+```sh
+git switch main
+git pull --ff-only origin main
+git tag -a v1.0.0-rc.1 -m "freeXplorer-rs 1.0.0-rc.1"
+git push origin v1.0.0-rc.1
+```
+
+Al subir una etiqueta que comience con `v`, se inicia `.github/workflows/release.yml`. Compila ambos programas en modo
+release mediante runners de GitHub y publica un archivo por destino:
+
+| Destino del paquete | Runner de GitHub | Contenido |
+|---|---|---|
+| `linux-x86_64` | Ubuntu 24.04 x64 | Binarios CLI y GUI en un archivo `.tar.gz` |
+| `linux-aarch64` | Ubuntu 24.04 ARM64 | Binarios CLI y GUI en un archivo `.tar.gz` |
+| `windows-x86_64` | Windows Server 2025 x64 | Ejecutables CLI y GUI `.exe` en un archivo `.zip` |
+| `windows-aarch64` | Windows 11 ARM64 | Ejecutables CLI y GUI `.exe` ARM64 nativos en un archivo `.zip` |
+| `macos-x86_64` | macOS 15 Intel | Binario CLI y paquete `.app` de la GUI, ejecutable desde Finder, en `.tar.gz` |
+| `macos-aarch64` | macOS 15 Apple Silicon | Binario CLI y paquete `.app` de la GUI, ejecutable desde Finder, en `.tar.gz` |
+
+Cada paquete incluye la licencia, los avisos de terceros, ambos README, la documentación, las páginas de manual y los
+archivos de empaquetado. Linux también incluye el icono de escritorio; macOS incluye un paquete `.app` básico para la GUI,
+con icono y `Info.plist`. Junto a cada archivo se sube otro con su suma de comprobación `.sha256`. Ambas arquitecturas de
+Linux se compilan en Ubuntu 24.04 (glibc 2.39) para compartir una base coherente; las distribuciones Linux con una glibc
+más antigua podrían no ejecutar estos binarios.
+
+Una etiqueta que contenga un guion, como `v1.0.0-rc.1`, se publica automáticamente como **pre-release**. Una etiqueta
+como `v1.0.0` se publica como una Release normal. Antes de compilar, el workflow comprueba que la versión del `Cargo.toml`
+raíz coincida con la etiqueta; antes de crear una nueva etiqueta, actualiza conjuntamente la versión del workspace, los
+requisitos de versión de las dependencias internas por ruta y `Cargo.lock`. Las etiquetas son identificadores inmutables
+de una publicación: utiliza una versión nueva para otra compilación en lugar de mover una etiqueta ya publicada.
+
+Los runners de GitHub pueden compilar los seis destinos, pero no pueden probar estos binarios con un disco Xbox físico ni
+validar todas las combinaciones de dispositivos y controladores ARM64. La versión de macOS no está firmada ni notarizada
+y los ejecutables de Windows no tienen firma Authenticode. Los usuarios
+de Windows pueden necesitar el Microsoft Visual C++ Redistributable; WinFsp solo es necesario para montar. En Linux se
+necesita FUSE 3 para montar. En macOS se necesita una instalación compatible de macFUSE para montar. Consulta
+[Compilación](COMPILAR.md) para conocer las dependencias de ejecución y los límites de validación de cada plataforma.
+
+El workflow de Release requiere que GitHub Actions esté habilitado en el fork y que los ajustes de Actions del repositorio
+permitan a los workflows crear Releases. Utiliza el `GITHUB_TOKEN` proporcionado por GitHub con `contents: write`; no
+necesita un token personal ni secretos de firma.

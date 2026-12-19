@@ -10,7 +10,7 @@ las bibliotecas de desarrollo que se indican abajo. Windows y macOS necesitan he
 
 | | para compilar | para ejecutar |
 |---|---|---|
-| **Windows 10/11, 64 bits** | Visual Studio Build Tools (la carga de trabajo de C++) y [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), que los enlaces a WinFsp usan mientras compilan. Si la compilación no lo encuentra, pon `LIBCLANG_PATH` apuntando a su carpeta `bin` | el [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) 2015-2022 x64 (la mayoría de los PC lo tienen; `winget install Microsoft.VCRedist.2015+.x64`), un controlador gráfico con OpenGL 2, y [WinFsp](https://winfsp.dev) solo para montar (`winget install WinFsp.WinFsp`, o el botón *Install driver*) |
+| **Windows 10/11 x64; Windows 11 ARM64** | Visual Studio Build Tools (la carga de trabajo de C++) y [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), que los enlaces a WinFsp usan mientras compilan. Si la compilación no lo encuentra, pon `LIBCLANG_PATH` apuntando a su carpeta `bin` | el [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) 2015-2022 para la arquitectura correspondiente (instala el paquete x64 o ARM64, según el caso), un controlador gráfico con OpenGL 2, y [WinFsp](https://winfsp.dev) solo para montar (`winget install WinFsp.WinFsp`, o el botón *Install driver`). WinFsp admite ARM64 nativo |
 | **Linux** | Para el workspace completo en Debian/Ubuntu: `sudo apt install build-essential pkg-config libssl-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev`. Una compilación de solo el núcleo necesita menos paquetes. Este proyecto no necesita cabeceras de desarrollo de FUSE para compilar su dependencia `fuser`. | FUSE 3 para montar (`sudo apt install fuse3`; el botón *Install driver* lo hace con apt, dnf, pacman o zypper). La ventana también necesita un escritorio con OpenGL funcional. Los botones *Browse...* usan el diálogo de archivos de tu escritorio (`xdg-desktop-portal`): sin él no hacen nada, y puedes escribir la ruta |
 | **macOS** | las herramientas de línea de comandos de Xcode, [macFUSE](https://macfuse.github.io) y `pkg-config` (`brew install pkgconf`), porque la biblioteca de montaje busca macFUSE mientras compila | macFUSE, que necesita tu aprobación en Ajustes del Sistema y un reinicio |
 
@@ -107,9 +107,12 @@ abrir en el navegador.
 **Fuzzing.** `fuzz/` tiene objetivos de `cargo-fuzz` para el escáner, el lector de volúmenes y la reparación, el lector de
 archivos de cambios y el lector de preferencias. Mira [fuzz/README.es.md](../../fuzz/README.es.md).
 
-**Otros sistemas.** En la comprobación manual anterior a estos workflows, `fx-core` y `fx-platform` se compilaron para
-`x86_64-pc-windows-msvc` y `aarch64-apple-darwin`. Ahora el workflow de Windows intenta compilar todo el workspace y sus
-objetivos de prueba; el de macOS sigue comprobando solo `fx_core` y `fx_platform`, porque la capa de montaje requiere macFUSE.
+**Otros sistemas y arquitecturas.** CI comprueba todo el workspace en runners ARM64 nativos de Linux y Windows, además
+de los trabajos x64. El destino de Release para Windows ARM64 es `aarch64-pc-windows-msvc`; tanto los enlaces de WinFsp
+como WinFsp disponen de una biblioteca ARM64. El trabajo de CI en macOS solo comprueba `fx_core` y `fx_platform`; el
+workflow de Release, activado por una etiqueta, instala macFUSE e intenta compilar todo el proyecto tanto para Intel como
+para Apple Silicon. Son comprobaciones de compilación, no pruebas de ejecución con discos físicos ni de todas las
+combinaciones de escritorio y controlador en hardware ARM.
 
 **Con hardware real.** Las pruebas usan archivos de imagen y unidades simuladas.
 [PHYSICAL_DISK_TEST_PLAN.es.md](../../PHYSICAL_DISK_TEST_PLAN.es.md) lista lo que todavía hay que probar con un
@@ -124,6 +127,9 @@ en los forks. La [guía de GitHub](GITHUB.md) explica cómo publicar y mantener 
 
 - `ci.yml` ejecuta formato, Clippy y toda la batería de pruebas del workspace en Linux; comprueba que todo el workspace y sus objetivos de prueba compilan en Windows; y comprueba `fx_core` y `fx_platform` en macOS. El trabajo de macOS no compila ni ejecuta la capa de montaje de macFUSE.
 - `fuzz.yml` ejecuta cada uno de los cuatro objetivos de `cargo-fuzz` durante una sesión limitada de 60 segundos cada semana. También puedes iniciarlo manualmente desde la pestaña **Actions** del repositorio. Si el fuzzing encuentra un fallo, el workflow sube la entrada que lo provoca como artefacto durante 14 días.
+- `release.yml` se ejecuta al subir una etiqueta `v*`. Compila la CLI y la GUI para Linux x86_64 y ARM64, Windows x86_64 y ARM64, macOS Intel x86_64 y macOS Apple Silicon arm64; después publica seis archivos `.tar.gz` / `.zip` junto con sus sumas SHA-256. Ambas compilaciones de Linux usan runners Ubuntu 24.04 (glibc 2.39) para que las dos arquitecturas compartan la misma base; las distribuciones con una glibc más antigua podrían no ejecutar esos binarios. Una etiqueta con guion (por ejemplo, `v1.0.0-rc.1`) se publica como pre-release. El workflow comprueba que la versión de la etiqueta coincida con la del workspace en `Cargo.toml`.
+
+Los paquetes de Release incluyen ambos programas y la documentación, pero no son instaladores. En macOS, la GUI se incluye como un paquete `.app` básico que se puede abrir desde Finder; en Linux y Windows se entrega como un ejecutable normal junto a la CLI. Windows puede necesitar el Visual C++ Redistributable; WinFsp solo es necesario para montar. Linux necesita FUSE 3 para montar. macOS necesita componentes compatibles de macFUSE para montar. Los binarios de macOS no están firmados ni notarizados; los de Windows no tienen firma Authenticode.
 
 Estos trabajos se ejecutan en runners de GitHub y no acceden a discos Xbox físicos. No pueden validar el comportamiento del hardware, el reconocimiento por la consola ni la instalación y ejecución de WinFsp/FUSE/macFUSE. Un workflow en verde no sustituye el [plan de pruebas con discos físicos](../../PHYSICAL_DISK_TEST_PLAN.es.md).
 

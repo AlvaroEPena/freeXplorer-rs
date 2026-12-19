@@ -79,8 +79,9 @@ The fuzzing schedule is once a week (Sunday at 05:23 UTC). Scheduled workflows i
 
 | Workflow | When it runs | What it does |
 |---|---|---|
-| `CI` (`ci.yml`) | Push, pull request, or manual run | Linux: formatting, Clippy and workspace tests. Windows: compile the workspace and test targets. macOS: check `fx_core` and `fx_platform` (not the macFUSE mount layer). |
+| `CI` (`ci.yml`) | Push, pull request, or manual run | Linux x64: formatting, Clippy and workspace tests. Linux ARM64 and Windows x64/ARM64: compile the full workspace and test targets. macOS: check `fx_core` and `fx_platform` (not the macFUSE mount layer). |
 | `Scheduled fuzzing` (`fuzz.yml`) | Weekly, or manually | Runs the four fuzz targets for a bounded 60-second session each. If a run fails and a crash input exists, it uploads that input as a 14-day artifact. |
+| `Release` (`release.yml`) | Push a `v*` tag | Builds Linux, Windows, macOS Intel and macOS Apple silicon packages, calculates SHA-256 checksums and publishes a GitHub Release. Tags with a hyphen are marked as pre-releases. |
 
 A green run means those automated checks passed on their GitHub runner. It does **not** prove that mounting drivers work at runtime or that formatting, restoring, repair and other write operations are safe on a physical Xbox drive. Continue to follow the [physical-drive test plan](../PHYSICAL_DISK_TEST_PLAN.md).
 
@@ -127,3 +128,50 @@ After creating your fork, you may change this to your fork's URL, for example `h
 - [Configure a remote repository for a fork](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/configuring-a-remote-repository-for-a-fork)
 - [Sync a fork](https://docs.github.com/en/pull-requests/how-tos/work-with-forks/syncing-a-fork)
 - [Enable workflows in a fork](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+
+## 8. Publish a version and its binaries
+
+This fork uses a tag-triggered workflow. The workspace version is currently `1.0.0-rc.1`; the matching Git tag is
+`v1.0.0-rc.1`. The `v` is part of the Git tag, not the Cargo package version.
+
+After the version changes have been merged into `main`, create and push the tag from your local clone:
+
+```sh
+git switch main
+git pull --ff-only origin main
+git tag -a v1.0.0-rc.1 -m "freeXplorer-rs 1.0.0-rc.1"
+git push origin v1.0.0-rc.1
+```
+
+Pushing a tag that begins with `v` starts `.github/workflows/release.yml`. It builds both programs in release mode on
+GitHub-hosted runners and publishes one archive per target:
+
+| Archive target | GitHub runner | Contents |
+|---|---|---|
+| `linux-x86_64` | Ubuntu 24.04 x64 | CLI and GUI binaries in a `.tar.gz` archive |
+| `linux-aarch64` | Ubuntu 24.04 ARM64 | CLI and GUI binaries in a `.tar.gz` archive |
+| `windows-x86_64` | Windows Server 2025 x64 | CLI and GUI `.exe` files in a `.zip` archive |
+| `windows-aarch64` | Windows 11 ARM64 | Native ARM64 CLI and GUI `.exe` files in a `.zip` archive |
+| `macos-x86_64` | macOS 15 Intel | CLI binary and Finder-launchable `.app` bundle in a `.tar.gz` archive |
+| `macos-aarch64` | macOS 15 Apple silicon | CLI binary and Finder-launchable `.app` bundle in a `.tar.gz` archive |
+
+Each archive includes the license, third-party notices, both README languages, documentation, manual pages and packaging
+files. Linux also includes the desktop icon; macOS includes a basic `.app` bundle for the GUI, with an icon and `Info.plist`. A `.sha256` checksum file is uploaded alongside each archive. Both Linux architectures are built on Ubuntu 24.04 (glibc 2.39) so
+that they share a consistent baseline; Linux distributions with an older glibc may not run these binaries.
+
+A tag containing a hyphen, such as `v1.0.0-rc.1`, is automatically published as a **pre-release**. A tag such as
+`v1.0.0` is published as a regular release. The workflow checks that the version in the root `Cargo.toml` matches the
+tag before building; update the workspace version, the internal path-dependency version requirements and `Cargo.lock`
+together before creating a new tag. Tags are immutable release identifiers: use a new version for another build instead
+of moving an already-published tag.
+
+The GitHub runners can compile all six targets, but they cannot test these binaries with a physical Xbox drive or
+validate every ARM64 device/driver combination. The macOS release is not code-signed or notarized, and the Windows
+executables are not Authenticode-signed. Windows users
+may need the Microsoft Visual C++ Redistributable; WinFsp is required only for mounting. Linux users need FUSE 3 to
+mount. macOS users need a compatible macFUSE installation to mount. See [Building](BUILDING.md) for runtime dependencies
+and the platform validation limits.
+
+The release workflow requires GitHub Actions to be enabled on the fork and the repository's Actions settings to permit
+workflows to create releases. It uses the repository-provided `GITHUB_TOKEN` with `contents: write`; no personal access
+token or stored signing secret is required.

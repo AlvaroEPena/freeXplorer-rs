@@ -10,7 +10,7 @@ libraries listed below. Windows and macOS need platform-specific tools for mount
 
 | | to build | to run |
 |---|---|---|
-| **Windows 10/11, 64-bit** | Visual Studio Build Tools (the C++ workload), and [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), which the WinFsp bindings use while they build. If the build can't find it, set `LIBCLANG_PATH` to its `bin` folder | the [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) 2015-2022 x64 (most PCs have it; `winget install Microsoft.VCRedist.2015+.x64`), a graphics driver with OpenGL 2, and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the *Install driver* button) |
+| **Windows 10/11 x64; Windows 11 ARM64** | Visual Studio Build Tools (the C++ workload), and [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), which the WinFsp bindings use while they build. If the build can't find it, set `LIBCLANG_PATH` to its `bin` folder | the [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) 2015-2022 for the matching architecture (most PCs have it; install the x64 or ARM64 package as appropriate), a graphics driver with OpenGL 2, and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the *Install driver* button). WinFsp provides native ARM64 support |
 | **Linux** | For the full workspace on Debian/Ubuntu: `sudo apt install build-essential pkg-config libssl-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev`. A core-only build needs fewer packages. FUSE development headers are not required by this project's `fuser` dependency. | FUSE 3 for mounting (`sudo apt install fuse3`; the *Install driver* button does it with apt, dnf, pacman or zypper). The window also needs a working OpenGL desktop. The *Browse...* buttons use your desktop's file dialog (`xdg-desktop-portal`): without one they do nothing, and you can type the path instead |
 | **macOS** | the Xcode command line tools, [macFUSE](https://macfuse.github.io) and `pkg-config` (`brew install pkgconf`), because the mounting library looks for macFUSE while it builds | macFUSE, which needs your approval in System Settings and a restart |
 
@@ -106,10 +106,11 @@ to open in a browser.
 **Fuzzing.** `fuzz/` has `cargo-fuzz` targets for the scanner, the volume reader and repair, the changes-file reader
 and the settings reader. See [fuzz/README.md](../fuzz/README.md).
 
-**Other systems.** In the manual check before these workflows were added, `fx-core` and `fx-platform` were compiled for
-`x86_64-pc-windows-msvc` and `aarch64-apple-darwin`. The Windows workflow now attempts to compile the full workspace and
-its test targets. The macOS workflow still checks only `fx_core` and `fx_platform`, because the mount layer requires
-macFUSE.
+**Other systems and architectures.** CI checks the full workspace on native Linux ARM64 and Windows ARM64 runners, in
+addition to the x64 jobs. The Windows ARM64 release target is `aarch64-pc-windows-msvc`; the WinFsp bindings and WinFsp
+itself provide an ARM64 library. The macOS CI job checks only `fx_core` and `fx_platform`; the tag-triggered release
+workflow installs macFUSE and attempts a full release build for both Intel and Apple silicon. These are compile checks,
+not runtime tests of physical drives or of every desktop/driver combination on ARM hardware.
 
 **On real hardware.** The tests use image files and simulated drives.
 [PHYSICAL_DISK_TEST_PLAN.md](../PHYSICAL_DISK_TEST_PLAN.md) lists what still has to be tried on a real drive, in a
@@ -124,8 +125,9 @@ The [GitHub guide](GITHUB.md) explains how to publish and maintain the fork.
 
 - `ci.yml` runs formatting, Clippy and the full workspace test suite on Linux; checks that the full workspace and its test targets compile on Windows; and checks `fx_core` and `fx_platform` on macOS. The macOS job does not build or run the macFUSE mount layer.
 - `fuzz.yml` runs each of the four `cargo-fuzz` targets for a bounded 60-second session every week. You can also start it manually from the repository's **Actions** tab. If fuzzing finds a crash, the workflow uploads the generated crash input as an artifact for 14 days.
+- `release.yml` runs when a `v*` tag is pushed. It builds the CLI and GUI for Linux x86_64 and ARM64, Windows x86_64 and ARM64, macOS Intel x86_64 and macOS Apple silicon arm64, then publishes six `.tar.gz` / `.zip` archives with SHA-256 checksums. Both Linux builds use Ubuntu 24.04 runners (glibc 2.39) so the two architectures share the same baseline; distributions with an older glibc may not run these binaries. A tag with a hyphen (for example `v1.0.0-rc.1`) is published as a pre-release. The workflow verifies that the tag version matches the workspace version in `Cargo.toml`.
 
-These jobs run on GitHub-hosted runners. They do not access physical Xbox drives and cannot validate hardware behavior, console recognition, or the runtime installation of WinFsp/FUSE/macFUSE. A green workflow is not a substitute for the [physical-drive test plan](../PHYSICAL_DISK_TEST_PLAN.md).
+The release archives include both programs and the documentation, but they are not installers. On macOS, the GUI is packaged as a basic Finder-launchable `.app` bundle; on Linux and Windows it is supplied as a regular executable alongside the CLI. Windows may require the Visual C++ Redistributable; WinFsp is needed only to mount. Linux needs FUSE 3 for mounting. macOS needs compatible macFUSE components for mounting. macOS binaries are not code-signed or notarized; Windows binaries are not Authenticode-signed. They do not access physical Xbox drives and cannot validate hardware behavior, console recognition, or the runtime installation of WinFsp/FUSE/macFUSE. A green workflow is not a substitute for the [physical-drive test plan](../PHYSICAL_DISK_TEST_PLAN.md).
 
 ## If something goes wrong
 
