@@ -73,6 +73,14 @@ pub fn format(args: &[String], ctx: &mut Context) -> Outcome {
 
     let dry_run = a.has("dry-run");
     let target = Target::open(spec, !dry_run, a.has("allow-pc-disk"))?;
+    if target.usb {
+        return Err(CliError::Failed(
+            "a USB drive can't be formatted here. format lays a drive out like a console's hard drive, and on a \
+             USB drive's files that would write over the start of Data0000 and the places the console keeps \
+             its partitions. Format it with the console."
+                .into(),
+        ));
+    }
 
     let cluster_sectors = a
         .get("cluster-size")

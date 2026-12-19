@@ -20,16 +20,31 @@ use fx_core::{Error, ErrorKind};
 /// How long the kernel may remember what it was told. Nothing else writes to the volume, so a bit.
 const TTL: Duration = Duration::from_secs(1);
 
+/// What nobody gets, like a umask. 022 gives folders 755 and files 644.
+pub const DEFAULT_MASK: u32 = 0o022;
+
 pub struct FatxFuse {
     volume: Arc<Mutex<FatxVolume>>,
     read_only: bool,
     cluster_size: u32,
     uid: u32,
     gid: u32,
+    mask: u32,
+}
+
+/// The permission bits shown for a folder or a file. FATX has none of its own, so these are only
+/// what the mount says: everything, less the mask, and nothing writable if it can't be written.
+pub fn permissions(is_directory: bool, read_only: bool, mask: u32) -> u16 {
+    let everything = if is_directory { 0o777 } else { 0o666 };
+    let mut perm = everything & !mask;
+    if read_only {
+        perm &= !0o222;
+    }
+    (perm & 0o7777) as u16
 }
 
 impl FatxFuse {
-    pub fn new(volume: Arc<Mutex<FatxVolume>>, uid: u32, gid: u32) -> FatxFuse {
+    pub fn new(volume: Arc<Mutex<FatxVolume>>, uid: u32, gid: u32, mask: u32) -> FatxFuse {
         let (read_only, cluster_size) = {
             let v = volume.lock().unwrap_or_else(|p| p.into_inner());
             (v.is_read_only(), v.cluster_size())
@@ -40,6 +55,7 @@ impl FatxFuse {
             cluster_size,
             uid,
             gid,
+            mask,
         }
     }
 
@@ -54,12 +70,7 @@ impl FatxFuse {
             FileType::RegularFile
         };
         let read_only = self.read_only || info.attributes.contains(Attributes::READ_ONLY);
-        let perm = match (info.is_directory, read_only) {
-            (true, false) => 0o755,
-            (true, true) => 0o555,
-            (false, false) => 0o644,
-            (false, true) => 0o444,
-        };
+        let perm = permissions(info.is_directory, read_only, self.mask);
         let size = if info.is_directory { 0 } else { info.size };
         let cluster = self.cluster_size as u64;
         FileAttr {
@@ -281,8 +292,12 @@ impl Filesystem for FatxFuse {
         if vol.info(id).is_directory {
             return reply.error(Errno::EISDIR);
         }
-        if self.read_only && flags.acc_mode() != OpenAccMode::O_RDONLY {
-            return reply.error(Errno::EROFS);
+        let info = vol.info(id);
+        let file_read_only = info.attributes.contains(Attributes::READ_ONLY);
+        if (self.read_only && flags.acc_mode() != OpenAccMode::O_RDONLY)
+            || (file_read_only && flags.acc_mode() != OpenAccMode::O_RDONLY)
+        {
+            return reply.error(if self.read_only { Errno::EROFS } else { Errno::EACCES });
         }
         reply.opened(FileHandle(0), FopenFlags::empty());
     }
@@ -453,11 +468,16 @@ impl Filesystem for FatxFuse {
 
     fn access(&self, _req: &Request, ino: INodeNo, mask: AccessFlags, reply: ReplyEmpty) {
         let vol = self.lock();
-        if node(&vol, ino).is_none() {
+        let Some(id) = node(&vol, ino) else {
             return reply.error(Errno::ENOENT);
-        }
-        if self.read_only && mask.contains(AccessFlags::W_OK) {
-            return reply.error(Errno::EROFS);
+        };
+        if mask.contains(AccessFlags::W_OK) {
+            if self.read_only {
+                return reply.error(Errno::EROFS);
+            }
+            if vol.info(id).attributes.contains(Attributes::READ_ONLY) {
+                return reply.error(Errno::EACCES);
+            }
         }
         reply.ok();
     }
@@ -540,6 +560,23 @@ mod tests {
         assert_eq!(node(&vol, ino_of(file)), Some(file));
         assert_eq!(node(&vol, INodeNo(0)), None);
         assert_eq!(node(&vol, INodeNo(9999)), None);
+    }
+
+    #[test]
+    fn the_default_mask_gives_the_permissions_the_mount_always_had() {
+        assert_eq!(permissions(true, false, DEFAULT_MASK), 0o755);
+        assert_eq!(permissions(false, false, DEFAULT_MASK), 0o644);
+        assert_eq!(permissions(true, true, DEFAULT_MASK), 0o555);
+        assert_eq!(permissions(false, true, DEFAULT_MASK), 0o444);
+    }
+
+    #[test]
+    fn a_mask_takes_bits_away_and_read_only_always_wins() {
+        assert_eq!(permissions(true, false, 0o077), 0o700);
+        assert_eq!(permissions(false, false, 0o077), 0o600);
+        assert_eq!(permissions(false, false, 0), 0o666);
+        assert_eq!(permissions(true, true, 0), 0o555);
+        assert_eq!(permissions(false, false, 0o777), 0);
     }
 
     #[test]

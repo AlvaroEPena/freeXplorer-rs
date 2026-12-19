@@ -1,0 +1,24 @@
+# freeXplorer-rs: let a group use a raw disk without being root (Linux).
+#
+# Nothing in this file does anything as it is: every rule is commented out on purpose. Giving a
+# group access to a raw disk means anyone in it can read and write every byte of that disk, so
+# only open up the drive you mean to, not every disk.
+#
+# 1. Make a group and add yourself to it (log out and in again afterwards):
+#      sudo groupadd --system xbox360
+#      sudo usermod -aG xbox360 "$USER"
+#
+# 2. Find what tells your Xbox drive apart. With the drive connected as /dev/sdb:
+#      udevadm info --query=property --name=/dev/sdb | grep -E 'ID_SERIAL_SHORT|ID_VENDOR_ID|ID_MODEL_ID'
+#
+# 3. Uncomment ONE of these and change the values. The first fits one drive by its serial number,
+#    the second every disk in one USB adapter, which is fine if you only put Xbox drives in it.
+#    A disk the program takes for a PC disk (it has file systems mounted) is still refused.
+#
+# SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_SERIAL_SHORT}=="PUT-THE-SERIAL-HERE", GROUP="xbox360", MODE="0660"
+# SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_VENDOR_ID}=="0000", ENV{ID_MODEL_ID}=="0000", GROUP="xbox360", MODE="0660"
+#
+# 4. Install it and tell udev. Connect the drive again after this:
+#      sudo install -m 644 70-freexplorer-rs.rules /etc/udev/rules.d/
+#      sudo udevadm control --reload
+#      sudo udevadm trigger --subsystem-match=block

@@ -1,0 +1,70 @@
+.TH FREEXPLORER-RS-GUI 1 "" "freeXplorer-rs" "User Commands"
+.SH NAME
+freexplorer-rs-gui \- window for reading, writing, mounting, checking, backing up and formatting Xbox 360 FATX drives
+.SH SYNOPSIS
+.B freexplorer-rs-gui
+.RI [ backup-file " ...] [" \-\-no\-elevate ]
+.SH DESCRIPTION
+The window does what
+.BR freexplorer-rs (1)
+does, with the same code, so the two always agree. Drives are on the left and the partitions of the selected one on
+the right. Pick a partition and press a button.
+.PP
+Opening a real drive needs administrator rights. On Windows the window asks for them once when it starts
+(\fB\-\-no\-elevate\fR skips that). On Linux and macOS start it with sudo, or on Linux give your user access to the
+drive with a udev rule (see \fBpackaging/70\-freexplorer\-rs.rules\fR). Files named on the command line are opened
+like ones loaded with \fBLoad backup...\fR. The drive the computer runs from, and any drive with drive letters or
+mounted file systems, can't be written to from the window.
+.SH BUTTONS
+.TP
+.B Load backup...
+Add a backup or any image file to the list of drives, to look inside it.
+.TP
+.B Load USB drive...
+Add a USB drive that a console set up: pick the folder it is mounted in, the one that has the \fBXbox360\fR folder in it.
+.TP
+.B Create backup...
+Save the whole selected drive to one file, with a \fB.sha256\fR file beside it (\fBbackup\fR). One tick reads it back
+afterwards to check it, and another keeps going past parts of the drive that can't be read: they are saved as zeros, listed
+in a \fB.bad-sectors.txt\fR report, and the backup is marked incomplete.
+.TP
+.B Restore backup...
+Write a backup onto another drive to make it an exact clone (\fBrestore\fR). It erases the target, so its name has to be typed
+first. An incomplete backup needs \fBRestore it anyway\fR ticked.
+.TP
+.B Refresh
+Look for disks again.
+.TP
+.B Mount, Unmount, Open folder
+Show the selected partition as a drive (Windows) or a folder (Linux, macOS), stop showing it, and open it in the file manager
+(\fBmount\fR). Unmount before the drive is unplugged. Mounts are read-only unless \fBAllow writing when mounting\fR is ticked,
+which is never remembered.
+.TP
+.B Mount options...
+Where to mount it, try-out mode, shortening names longer than 42 characters, and who the files belong to with a permission mask.
+What is chosen is remembered.
+.TP
+.B Try-out changes...
+Shown while try-out mode is on, once the partitions are unmounted: \fBReview changes\fR (\fBdiff list\fR), \fBApply to the drive...\fR
+(\fBdiff apply\fR, after a verified backup) and \fBDiscard changes...\fR (\fBdiff discard\fR).
+.TP
+.B Check
+Look for damage in the selected partition (\fBfsck\fR without \fB\-\-fix\fR).
+.TP
+.B Label...
+Show or change the volume label, 15 characters at most (\fBlabel\fR). The partition has to be unmounted.
+.TP
+.B Format...
+Erase the partitions that are ticked, or only the Xbox 1 Compatibility partition (\fBformat\fR). The disk's name has to be typed
+first. Not for USB drives.
+.PP
+Repairing a volume (\fBfsck \-\-fix\fR), looking for deleted files (\fBrecover\fR) and the file commands (\fBget\fR, \fBput\fR) are only in
+the command line program.
+.SH FILES
+.TP
+.I settings.json
+In a folder called \fBfreeXplorer\-rs\fR in \fB%APPDATA%\fR (Windows), \fB~/Library/Application Support\fR (macOS) or
+\fB$XDG_CONFIG_HOME\fR, or \fB~/.config\fR (Linux). It keeps the dark mode and the mount options.
+.SH SEE ALSO
+.BR freexplorer-rs (1),
+.BR fusermount3 (1)

@@ -308,6 +308,9 @@ impl FileSystemContext for FatxFs {
         if self.read_only && granted_access & WRITE_ACCESS != 0 {
             return Err(status(STATUS_MEDIA_WRITE_PROTECTED));
         }
+        if info.attributes.contains(Attributes::READ_ONLY) && granted_access & WRITE_ACCESS != 0 {
+            return Err(status(STATUS_ACCESS_DENIED));
+        }
         self.describe(file_info.as_mut(), &info);
         Ok(Open::new(node))
     }
@@ -500,7 +503,7 @@ impl FileSystemContext for FatxFs {
         self.writable()?;
         let mut vol = self.lock();
         let info = vol.info(context.node);
-        if info.is_root {
+        if info.is_root || info.attributes.contains(Attributes::READ_ONLY) {
             return Err(status(STATUS_ACCESS_DENIED));
         }
         if info.is_directory && !vol.children(context.node).map_err(fail)?.is_empty() {

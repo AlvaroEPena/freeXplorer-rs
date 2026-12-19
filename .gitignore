@@ -1,21 +1,29 @@
-target/
+# Rust build output
+/target/
+/fuzz/target/
 
-# disk images and backups made while testing
+# Disk images, dumps and backup sidecars created during local testing
 *.img
-*.bin
 *.vhd
 *.vhdx
 *.sha256
 *.log
 
-# editors
+# Large zero-filled local test-device files from the supplied working tree
+/crates/fx-cli/test-device:to-4096
+/crates/fx-cli/test-device:to-512
+
+# Binary dumps are ignored by default, but checked-in fuzz regression seeds
+# are part of the test suite and must remain trackable.
+*.bin
+!/fuzz/seeds/**/*.bin
+!/fuzz/seeds/*.bin
+
+# Editors and local-only notes
 .vscode/
 .idea/
-
-# write-ups and notes that stay on my machine
 notes/
-*.md
-!README.md
 
-# release packages
-dist/
+# Release packages and generated reports
+/dist/
+/coverage/

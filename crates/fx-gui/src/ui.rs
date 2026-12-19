@@ -75,14 +75,20 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
     let can_unmount = !busy && part.is_some_and(|p| p.is_mounted());
     let can_open = part.is_some_and(|p| p.is_mounted());
     let can_check = !busy && part.is_some_and(|p| p.can_mount());
+    let can_label = !busy && part.is_some_and(|p| p.can_mount() && !p.is_mounted());
+    let can_changes = !busy && part.is_some_and(|p| p.can_mount()) && app.mount_choices.changes_path().is_some();
+    // a USB drive's files aren't laid out like a hard drive, which is what formatting would do
     let can_format = !busy
         && app
             .selected_source()
-            .is_some_and(|s| s.loaded.is_some() && !app_mounted_from(app, &s.key));
+            .is_some_and(|s| s.loaded.is_some() && s.kind != SourceKind::Usb && !app_mounted_from(app, &s.key));
 
     ui.horizontal(|ui| {
         if ui.add_enabled(!busy, Button::new("Load backup...")).clicked() {
             app.load_backup_file();
+        }
+        if ui.add_enabled(!busy, Button::new("Load USB drive...")).clicked() {
+            app.load_usb_folder();
         }
         if ui.add_enabled(can_backup, Button::new("Create backup...")).clicked() {
             app.create_backup();
@@ -123,6 +129,28 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.add_space(8.0);
         ui.checkbox(&mut app.allow_writing, "Allow writing when mounting");
+        let try_out = app.mount_choices.changes_path().is_some();
+        let options = ui.add_enabled(!busy, Button::new("Mount options..."));
+        let options = match app.mount_choices.summary() {
+            Some(summary) => options.on_hover_text(format!("On now: {summary}")),
+            None => options.on_hover_text("Try-out mode, long names, who the files belong to"),
+        };
+        if options.clicked() {
+            app.open_mount_options();
+        }
+        if try_out {
+            ui.label(RichText::new("Try-out").color(p.note).strong().size(12.0))
+                .on_hover_text(
+                    "Try-out mode is on: changes go to a separate file and the drive itself isn't written to.",
+                );
+            if ui
+                .add_enabled(can_changes, Button::new("Try-out changes..."))
+                .on_hover_text("Look through the changes kept in the file, apply them to the drive, or throw them away")
+                .clicked()
+            {
+                app.open_changes();
+            }
+        }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.add_enabled(can_format, Button::new("Format...")).clicked() {
@@ -130,6 +158,9 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
             }
             if ui.add_enabled(can_check, Button::new("Check")).clicked() {
                 app.check_selected();
+            }
+            if ui.add_enabled(can_label, Button::new("Label...")).clicked() {
+                app.label_selected();
             }
         });
     });

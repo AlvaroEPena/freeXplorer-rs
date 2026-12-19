@@ -47,17 +47,18 @@ impl FatxVolume {
         self.require_writable()?;
         self.require_file(file)?;
         self.require_live(file)?;
+        self.require_not_read_only(file)?;
         if data.is_empty() {
             return Ok(());
         }
 
-        let end = offset + data.len() as u64;
-        if end > MAX_FILE_SIZE {
+        let end = offset.checked_add(data.len() as u64);
+        let Some(end) = end.filter(|&end| end <= MAX_FILE_SIZE) else {
             return Err(Error::fatx(
                 ErrorKind::FileTooLarge,
                 "FATX files can't be bigger than 4 GB",
             ));
-        }
+        };
 
         self.ensure_map(file)?;
         let cs = self.geometry.cluster_size as u64;
@@ -98,6 +99,7 @@ impl FatxVolume {
         self.require_writable()?;
         self.require_file(file)?;
         self.require_live(file)?;
+        self.require_not_read_only(file)?;
         if length > MAX_FILE_SIZE {
             return Err(Error::fatx(
                 ErrorKind::FileTooLarge,
@@ -223,7 +225,7 @@ impl FatxVolume {
     }
 
     /// Next-fit search, so repeated allocations tend to land one after the other.
-    fn find_free(&mut self, count: u64, start_at: u32) -> Result<Option<Vec<(u32, u32)>>> {
+    pub(super) fn find_free(&mut self, count: u64, start_at: u32) -> Result<Option<Vec<(u32, u32)>>> {
         let limit = self.geometry.cluster_count;
         let start_at = if start_at < 1 || start_at > limit { 1 } else { start_at };
 

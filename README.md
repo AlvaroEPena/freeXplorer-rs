@@ -1,6 +1,8 @@
 # freeXplorer-rs
 
-A rewrite of [freeXplorer](https://github.com/AlvaroEPena/freeXplorer) that isn't stuck on Windows. It reads and writes Xbox 360 hard drives (FATX/XTAF), formats them, backs them up and shows them as a normal drive. It comes as a window and as a small command line program, with no installer.
+**English** · [Español](README.es.md)
+
+A rewrite of [freeXplorer](https://github.com/AlvaroEPena/freeXplorer) that isn't stuck on Windows. It reads and writes Xbox 360 hard drives (FATX/XTAF), formats them, backs them up, repairs them, finds deleted files on them and shows them as a normal drive. It comes as a window and as a small command line program, with no installer.
 
 It was written from public documentation of the file system. No code from any other tool is in it.
 
@@ -8,9 +10,40 @@ It was written from public documentation of the file system. No code from any ot
 
 ![freeXplorer-rs in dark mode](screenshots/dark.png)
 
+## What it does
+
+- **Browse and copy files** on a drive, an image of one, a USB stick a console set up, a memory unit or a devkit drive: list, copy to and from the PC (with a read-back check), make folders, delete, move and rename.
+- **Mount** a partition as a drive letter (Windows, with WinFsp) or a folder (Linux with FUSE, macOS with macFUSE), read-only or read/write, so any file manager can use it.
+- **Format** a drive the way a console does, or just its Xbox 1 compatibility partition, and make empty images to practise on.
+- **Back up and restore** a whole drive to one verified file, including a failing drive: what can't be read is saved as zeros, reported, and the backup is marked incomplete.
+- **Try changes out first.** Every write can go to a separate changes file instead of the drive, to look through, apply behind a verified backup, or throw away. The file fits the same drive through another port or adapter, with 512- or 4096-byte sectors.
+- **Check and repair** a volume (`fsck`): chains that loop or run into free clusters, wrong sizes, shared clusters, folders that can't be read, and clusters that belong to nothing, which are kept as files in `lost_found` and not thrown away. Every repair is asked about first.
+- **Find deleted files** (`recover`) and say how sure it is of each one, and copy out what can be read. It never writes to the drive.
+- **Copy files off a damaged volume** with `get`, including past parts that can't be read.
+
+The window has the first six. [The command line](docs/CLI.md) has all of them.
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/GUI.md](docs/GUI.md) | the window: what every button does, with the command each one corresponds to |
+| [docs/CLI.md](docs/CLI.md) | the command line: every command and option explained, recipes, and the files it makes |
+| [README.es.md](README.es.md) and `docs/es/` | all of this in Spanish |
+| [docs/BUILDING.md](docs/BUILDING.md) | what you need, how to build, install, run without root on Linux, check your build, and what to do when something goes wrong |
+| [docs/GITHUB.md](docs/GITHUB.md) | how to publish this as a fork, push changes, enable Actions and keep it synced with the original project |
+| `man freexplorer-rs`, `man freexplorer-rs-gui` | the same as manual pages ([man/](man/), in Spanish in [man/es/](man/es/)) |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | comparison of FATX, the original freeXplorer-rs and this version |
+| [docs/es/COMPARATIVA.md](docs/es/COMPARATIVA.md) | the same comparison in Spanish |
+| [fuzz/README.md](fuzz/README.md) | the fuzz targets |
+| [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) | a cautious order for trying the program on a real drive |
+| [PHYSICAL_DISK_TEST_PLAN.es.md](PHYSICAL_DISK_TEST_PLAN.es.md) | the physical-drive test plan in Spanish |
+| [CHANGES_REVIEW.md](CHANGES_REVIEW.md) | what changed in this review, and what is still to do |
+| [CHANGES_REVIEW.es.md](CHANGES_REVIEW.es.md) | the review notes in Spanish |
+
 ## Where it is
 
-Still being built. On Windows the window and the command line tool work. Linux works too, tried on Ubuntu under WSL2. macOS hasn't been run at all.
+Still being built. Earlier project testing reports that the window and command line tool were used on Windows, and that Linux was tried on Ubuntu under WSL2. macOS has not been run. Those Windows results are historical reports, not a fresh runtime test of this review: the new Windows Actions job compiles the workspace but does not launch the GUI or mount a physical drive.
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
@@ -25,84 +58,44 @@ The Install driver button was tried on Ubuntu, where it installed FUSE 3 with ap
 
 "Written, not run yet" means it compiles for that system and the part that reads macOS `diskutil` output is tested on saved samples, but I haven't been able to run any of it on a Mac yet. Treat it as untested until that changes.
 
+
+**GitHub Actions.** The repository includes automated Linux formatting, lint and test checks, a Windows full-workspace compile check, a macOS core/platform check, and scheduled fuzzing. These checks do not exercise physical drives or prove runtime mounting on every operating system. See [docs/BUILDING.md](docs/BUILDING.md#github-actions).
+
+**Tested without real hardware.** The automated tests (more than 500, run on Linux) use image files and simulated drives, including ones that fail reads, lose power half way through a write, and only take 4096-byte-sector accesses. `fsck --fix` is run against thousands of volumes damaged at random, and the readers of what comes from a drive, a changes file or the settings file are fuzzed. None of that replaces trying it on a real drive: [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) lists what is still to be tried.
+
 ## Heads up
 
 freeXplorer-rs writes to disks. Formatting and restoring a backup erase whatever is on the target, so check the disk number and keep a backup of anything you care about. Reading, mounting and writing files (from the command line and through a read/write mount, including renaming and deleting, on both Windows and Linux) have been tried on a real drive and checked clean afterwards. Backing up, formatting and restoring have only been run on image files and virtual disks so far, and I haven't tried a drive made with it in a console yet.
 
-The program refuses to write to the disk the computer is running from, and to any disk that has drive letters unless you pass `--allow-pc-disk`.
+The program refuses to write to the disk the computer is running from, and to any disk that has drive letters unless you pass `--allow-pc-disk`. Writable file operations and read/write mounts run a filesystem check first and refuse volumes with structural errors; copying files off (`get`, `recover`, `backup`, read-only mounts) still works on them. To put such a volume right there is `fsck --fix`, which asks before every repair. It changes the volume, so try it with `--diff FILE` first or back the drive up, and read what taking a folder out means in the `fsck` part of [docs/CLI.md](docs/CLI.md). This is a guard and a repair tool, not a guarantee against hardware failure: back the disk up before writing to it, and use `--diff FILE` to rehearse changes without writing to the physical drive.
 
-## What you need
+## Quick start
 
-- Windows 10 or 11, 64-bit, for real drives and mounting. A graphics driver with OpenGL 2 (anything from the last ten years)
-- The [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (2015-2022, x64). Most PCs have it already. If the program says `VCRUNTIME140.dll` is missing, install it, or run `winget install Microsoft.VCRedist.2015+.x64`
-- [WinFsp](https://winfsp.dev), only for mounting. `winget install WinFsp.WinFsp` installs it, and so does the Install driver button in the window
-- Administrator rights to open a real drive. The window asks for them when it starts (on Linux and macOS start it with sudo)
-- On Linux, FUSE 3 (`sudo apt install fuse3`) for mounting. If it's missing, the Install driver button in the window installs it with apt, dnf, pacman or zypper. For the window, OpenGL and the usual desktop libraries (`libxkbcommon`, `libgl1`, `libegl1`, and the Wayland or X11 ones, which any desktop already has). The Browse buttons use your desktop's file dialog (`xdg-desktop-portal`); without one they do nothing, and you can type the path instead
-- On macOS, [macFUSE](https://macfuse.github.io). It needs your approval in System Settings and a restart, so the Install driver button can only open its download page
+With the window: run `freexplorer-rs-gui`, pick a drive on the left, pick a partition, press **Mount**. It shows up as a drive or a folder, read-only unless you tick *Allow writing when mounting*.
 
-## Using the window
-
-Run `freexplorer-rs-gui`. Light or dark mode is the switch at the top right.
-
-1. Pick a drive on the left. Its partitions show up on the right.
-2. Select a partition and press Mount. It appears in This PC as a new drive and its row turns green. It's read-only unless you tick Allow writing when mounting. Unmount before you unplug the drive.
-3. Create backup saves the whole drive to one file and puts a `.sha256` file next to it. Load backup opens a backup like a drive so you can look inside (you can also start the program with the file's name). Restore backup writes a backup onto another drive to make it an exact clone.
-4. Format erases the partitions you tick, or only the Xbox 1 Compatibility partition. You have to type the disk name first.
-5. Check looks for damage in the selected partition.
-
-The drives that could hurt you (the one the computer runs from, or any with drive letters) can't be written to from the window.
-
-## Using the command line
-
-A target is `disk:N` (see `list`) or the path of an image file, and the partitions are called `content`, `compat`, `sysext` and `sysext2`.
+With the command line (`list` shows the disk names; use `sudo` on Linux and macOS and an administrator prompt on Windows for real disks, or work on an image file, which needs no rights):
 
 ```
 freexplorer-rs list
-freexplorer-rs info disk:3
-freexplorer-rs ls disk:3 content \Content -l
-freexplorer-rs get disk:3 content \Content\0000000000000000 C:\backup
-freexplorer-rs put practice.img content C:\games\MyGame \Content\0000000000000000\4D5307E6
-freexplorer-rs fsck disk:3 content
-freexplorer-rs format practice.img --all --dry-run
-freexplorer-rs format disk:3 --partitions compat
-freexplorer-rs new-image practice.img --size 8G
-freexplorer-rs backup disk:3 C:\backups\hdd.img
-freexplorer-rs restore C:\backups\hdd.img disk:5
-freexplorer-rs restore C:\backups\hdd.img disk:5 --keep-header
-freexplorer-rs mount disk:3 content
-freexplorer-rs mount practice.img content --rw --letter X: --hold 600
+freexplorer-rs info disk:sdb
+freexplorer-rs ls disk:sdb content '\Content' -l
+freexplorer-rs get disk:sdb content '\Content\0000000000000000' ~/backup
+freexplorer-rs put practice.img content ~/games/MyGame '\Content\0000000000000000\4D5307E6' --verify
+freexplorer-rs fsck practice.img content
+freexplorer-rs recover practice.img content --extract ~/recovered
+freexplorer-rs backup disk:sdb ~/xbox.img --tolerate-read-errors
 ```
 
-`freexplorer-rs help` lists every command. Anything that erases a disk asks you to type `disk N` first (or pass `--confirm "disk N"` in a script). `--dry-run` shows what a format would write and writes nothing. Image files need no special rights, so they're good for practice.
+To practise without risking anything: `freexplorer-rs new-image practice.img --size 8G`, then `format practice.img --all`. And to rehearse a write on a real drive, add `--diff try.fxdiff` to the command and see [Trying things out first](docs/CLI.md#trying-things-out-first).
 
-A backup is a raw copy of every sector, the same kind of image `dd` makes, with a `.sha256` file next to it that is checked before a restore. Empty parts aren't stored where the file system allows it.
+## What you need
 
-## Building
+- **Windows 10 or 11, 64-bit**, for real drives and mounting. A graphics driver with OpenGL 2 (anything from the last ten years), the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) (most PCs have it; if the program says `VCRUNTIME140.dll` is missing, `winget install Microsoft.VCRedist.2015+.x64`), and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the Install driver button).
+- **Administrator rights** to open a real drive. The window asks for them when it starts on Windows. On Linux and macOS start it with sudo, or on Linux give your user access to one drive with a udev rule ([how](docs/BUILDING.md#running-without-root-linux)).
+- **Linux:** FUSE 3 (`sudo apt install fuse3`) for mounting; the Install driver button installs it with apt, dnf, pacman or zypper. For the window, OpenGL and the usual desktop libraries, which any desktop has. The Browse buttons use `xdg-desktop-portal`; without one, type the path instead.
+- **macOS:** [macFUSE](https://macfuse.github.io), which needs your approval in System Settings and a restart, so the Install driver button can only open its download page.
 
-You need a recent stable [Rust](https://rustup.rs) and a C linker (Visual Studio Build Tools on Windows, `build-essential` on Linux, the Xcode command line tools on macOS).
-
-- **Windows:** also [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), which the WinFsp bindings use while they build. If the build can't find it, set `LIBCLANG_PATH` to its `bin` folder. It isn't needed to run the program.
-- **Linux:** nothing else to build. The libraries listed above are needed to run the window.
-- **macOS:** [macFUSE](https://macfuse.github.io) and `pkg-config` (`brew install pkgconf`), because the mounting library looks for macFUSE while it builds.
-
-```
-git clone https://github.com/AlvaroEPena/freeXplorer-rs.git
-cd freeXplorer-rs
-cargo build --release
-cargo test
-```
-
-The programs, `freexplorer-rs` and `freexplorer-rs-gui`, end up in `target/release`.
-
-## Built with
-
-Rust, with a few small crates: `chrono`, `sha2`, `lru`, `thiserror`, `getrandom` and `ctrlc` for the core and the command line tool. The window is built with [egui](https://github.com/emilk/egui) through `eframe`, with `egui_extras` and `rfd` for the table and the file dialogs. On Windows, mounting uses `windows-sys` and the [`winfsp`](https://crates.io/crates/winfsp) crate. WinFsp itself is loaded when you mount and isn't needed otherwise. On Linux and macOS, mounting goes through FUSE with the [`fuser`](https://crates.io/crates/fuser) crate, and `libc` and `plist` handle disk details there.
-
-- `crates/fx-core` has the block devices, the FATX volume, the formatter, the Xbox 360 drive layout and backups. It doesn't know which operating system it's on.
-- `crates/fx-platform` finds and opens the real disks.
-- `crates/fx-mount` connects a volume to WinFsp, or to FUSE on Linux and macOS.
-- `crates/fx-cli` is the `freexplorer-rs` command.
-- `crates/fx-gui` is the window, made with [egui](https://github.com/emilk/egui).
+To build it yourself you need [Rust](https://rustup.rs) 1.95 or newer: see [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Sources
 
@@ -110,6 +103,7 @@ Rust, with a few small crates: `chrono`, `sha2`, `lru`, `thiserror`, `getrandom`
 - [patatetom/xtaf](https://github.com/patatetom/xtaf), whose example output from a real drive was used to check the size calculations
 - [Coding FATX support for 2.6](https://lkml.iu.edu/hypermail/linux/kernel/0709.2/3089.html) on the Linux kernel mailing list, for the general shape of the format
 - [WinFsp](https://winfsp.dev) documentation and headers
+- The way `recover` guesses the clusters of a deleted file follows what the `fatx` tool does (SourceForge), without using its code
 
 ## Not affiliated
 

@@ -4,10 +4,13 @@ use crate::target::Target;
 use crate::{Context, say};
 
 pub mod backup;
+pub mod diff;
 pub mod files;
 pub mod format;
 pub mod info;
+pub mod label;
 pub mod mount;
+pub mod recover;
 
 pub(crate) fn percent(fraction: f64) -> String {
     format!("{:.0}%", fraction * 100.0)

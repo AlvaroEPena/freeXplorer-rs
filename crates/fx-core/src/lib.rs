@@ -6,10 +6,14 @@ pub mod copy;
 pub mod device;
 pub mod error;
 pub mod fatx;
+pub mod overlay;
 pub mod size;
 pub mod sparse;
+pub mod usb;
 pub mod xbox360;
 
+#[cfg(test)]
+mod sector_sizes;
 #[cfg(test)]
 mod testing;
 

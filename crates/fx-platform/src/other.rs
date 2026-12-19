@@ -20,7 +20,7 @@ pub fn list_disks() -> Vec<DiskInfo> {
     Vec::new()
 }
 
-pub fn open_disk(disk: &DiskInfo, _writable: bool) -> io::Result<Device> {
+pub fn open_disk(disk: &DiskInfo, _writable: bool, _allow_pc_disk: bool) -> io::Result<Device> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         format!("opening disk {} isn't supported on this system yet", disk.id),

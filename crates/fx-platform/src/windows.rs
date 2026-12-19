@@ -202,6 +202,8 @@ pub fn list_disks() -> Vec<DiskInfo> {
             path,
             length: u64_at(&geometry, 24),
             sector_size: u32_at(&geometry, 20),
+            // the geometry only says the logical sector
+            physical_sector_size: 0,
             model,
             serial,
             bus: bus.to_string(),
@@ -213,22 +215,16 @@ pub fn list_disks() -> Vec<DiskInfo> {
     disks
 }
 
-pub fn open_disk(disk: &DiskInfo, writable: bool) -> io::Result<Device> {
+pub fn open_disk(disk: &DiskInfo, writable: bool, allow_pc_disk: bool) -> io::Result<Device> {
     // A list on screen can be old, and disk numbers get reshuffled when something is plugged in or
-    // pulled out. A USB adapter keeps its name and serial whichever drive is inside it, so the size
-    // is what tells the drives apart.
+    // pulled out. Re-query identity and geometry immediately before opening the device.
     let now = list_disks().into_iter().find(|d| d.id == disk.id).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("Disk {} isn't connected any more.", disk.id),
         )
     })?;
-    if now.length != disk.length || now.sector_size != disk.sector_size {
-        return Err(io::Error::other(format!(
-            "Disk {} is a different drive now. It was {} bytes when the list was loaded and it is {} bytes now.",
-            disk.id, disk.length, now.length
-        )));
-    }
+    crate::validate_open(disk, &now, writable, allow_pc_disk)?;
     open_raw(
         &now.path,
         &format!("disk {}", now.id),
@@ -236,7 +232,9 @@ pub fn open_disk(disk: &DiskInfo, writable: bool) -> io::Result<Device> {
         now.sector_size,
         writable,
         |options| {
-            options.share_mode(3);
+            // An exclusive write handle prevents simultaneous access while the FAT is being
+            // changed. Read-only handles may coexist with other readers.
+            options.share_mode(if writable { 0 } else { SHARE_ALL });
         },
     )
 }

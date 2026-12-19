@@ -1,0 +1,287 @@
+.TH FREEXPLORER-RS 1 "" "freeXplorer-rs" "Órdenes de usuario"
+.SH NOMBRE
+freexplorer-rs \- lee, escribe, monta, comprueba, hace copias de seguridad y formatea discos FATX de Xbox 360
+.SH SINOPSIS
+.B freexplorer-rs
+.I orden
+.RI [ opciones ]
+.SH DESCRIPCIÓN
+Un
+.I destino
+es un disco físico (\fBdisk:sdb\fR en Linux, \fBdisk:3\fR en Windows), la ruta de un archivo de imagen en bruto, o la
+carpeta en la que está montada una memoria USB que preparó una consola (la que tiene dentro la carpeta \fBXbox360\fR, o esa
+carpeta). Los archivos \fBData0000\fR, \fBData0001\fR y así sucesivamente se leen y escriben como un solo disco. Aquí no se
+puede formatear ni restaurar una copia de seguridad sobre ella. \fBinfo --find-volumes\fR lee todo el disco y dice dónde está
+cada volumen.
+Los discos físicos necesitan root (o un símbolo con permisos de administrador). Las particiones de un disco de consola se
+llaman \fBcontent\fR, \fBcompat\fR, \fBsysext\fR y \fBsysext2\fR (\fBsyscache\fR y \fBgamecache\fR también aparecen en la lista,
+pero en un disco duro no son FATX), y también valen los nombres cortos de fatx: \fBx2\fR, \fBx1\fR, \fBse1\fR, \fBse2\fR,
+\fBsc\fR, \fBgc\fR y \fBxdv\fR. Una unidad de memoria tiene \fBsyscache\fR y \fBcontent\fR, y un disco de kit de desarrollo
+tiene \fBdashboard\fR (\fBxdv\fR) y \fBcontent\fR. Todo es de solo lectura salvo que la orden cambie cosas.
+.PP
+Las mismas operaciones están en la ventana, \fBfreexplorer-rs-gui\fR(1), salvo reparar con \fBfsck --fix\fR, \fBrecover\fR y
+\fBget\fR y \fBput\fR como órdenes. Revisar, aplicar y descartar cambios de prueba, y hacer una copia de seguridad que sigue
+adelante pasando por partes ilegibles, están en las dos.
+.SH PERMISOS
+Abrir un disco físico necesita permiso sobre su archivo de dispositivo, que root tiene. En Linux el programa no pide más que eso,
+así que se puede dar acceso a un grupo a un disco con una regla de udev en vez de ejecutarlo como root. \fBlist \-\-scan\fR solo
+mira dentro de los discos cuando se ejecuta como root. Mira «Running without administrator rights» en el README y la plantilla
+\fBpackaging/70\-freexplorer\-rs.rules\fR (en español, \fBdocs/es/COMPILAR.md\fR). Quien tenga acceso a un disco en bruto
+puede leer y escribir cada byte de él, así que abre solo el disco que se quiere.
+.SH ÓRDENES
+.TP
+.B list [--scan]
+Muestra los discos conectados a este ordenador, con cómo se direcciona cada uno (\fB512 B sectors\fR, o \fB512 B sectors, 4096 B
+physical\fR para un disco 512e) y una nota cuando no son los sectores de 512 bytes que normalmente muestra un disco de consola,
+que suele ser el modo 4K de un adaptador.
+.TP
+.B info \fIdestino\fR [--usage] [--find-volumes]
+Muestra las particiones de un disco o imagen y, para un disco, cómo se direcciona. \fB--usage\fR añade cuánto se usa de cada
+partición. \fB--find-volumes\fR lee todo el disco y dice dónde está cada volumen XTAF o FATX, para un disco que no se reconoce.
+.TP
+.B recover \fIdestino\fR [partición] [--extract \fIcarpeta\fR] [--path \fItexto\fR] [--only-intact] [--all] [--no-leaked-chains]
+Busca archivos y carpetas que se borraron. Nunca escribe en el disco. Una entrada borrada conserva su nombre, tamaño y fecha pero
+no su lista de clústeres, así que se adivina desde el primer clúster, tomando los libres uno tras otro. Cada uno se califica
+\fBintact\fR (sus clústeres estaban libres y seguidos), \fBscattered\fR (hubo que saltar clústeres en uso), \fBcontested\fR
+(la suposición de otro archivo borrado tiene algunos de los mismos clústeres) o \fBlost\fR (nada que leer). \fB--extract\fR copia
+lo que se puede leer a una carpeta de este ordenador, con un \fBrecovery-report.txt\fR. \fB--path\fR se queda con lo que tenga el
+texto en su ruta, \fB--all\fR lista también lo perdido y \fB--only-intact\fR deja fuera el resto.
+.TP
+.B fsck \fIdestino\fR [partición] [--fix [--auto | --yes | --no]]
+Comprueba si una partición tiene daños. \fB--fix\fR pregunta cada reparación antes de hacerla, y no se cambia nada a lo que no
+se haya dicho que sí. Corta una cadena que va mal, pone un tamaño a lo que contiene la cadena, le da a un archivo su propia copia
+de los clústeres que comparte con otro, marca como borradas las entradas de una carpeta que tienen una longitud de nombre que
+ninguna entrada puede tener (que es lo que impide leer la carpeta), y mueve los clústeres que nadie usa a una carpeta
+\fBlost_found\fR como archivos llamados \fBFILE000\fR y así. Cuando no se quiere marcar esas entradas, o una carpeta tiene más
+entradas de las que lee una consola, la carpeta se puede terminar o sacar: lo que contenía también se mueve a \fBlost_found\fR, y
+\fBlost_found/README.txt\fR dice qué carpeta era. Los clústeres que nadie usa solo se miran cuando ya no quedan errores.
+\fB--auto\fR responde que sí a lo que no pierde nada y deja el resto. \fB--yes\fR responde que sí a todas las preguntas, salvo a
+liberar clústeres que nadie usa, que nunca hace. \fB--no\fR responde que no a todas, lo que muestra qué se preguntaría. Prueba
+una reparación antes con \fB--diff\fR, o haz una copia del disco.
+.TP
+.B ls \fIdestino\fR [partición] [ruta] [-l]
+Lista una carpeta.
+.TP
+.B label \fIdestino\fR [partición] [\fINOMBRE\fR | --clear]
+Muestra la etiqueta del volumen, o la pone (15 caracteres como máximo) o la quita.
+.TP
+.B get \fIdestino\fR [partición] \fIruta\fR \fIdestino-en-el-PC\fR [--force] [--quiet] [--tolerate-read-errors [--max-unreadable \fITAMAÑO\fR]]
+Copia un archivo o carpeta del disco a este ordenador.
+Con \fB--tolerate-read-errors\fR la parte de un archivo que no se puede leer se sustituye por ceros y se lista en un informe
+\fB.bad-sectors.txt\fR junto a la copia, y los sectores que van seguidos son una sola entrada. Entonces la orden termina con un
+estado de aviso. Se detiene, conservando lo copiado, cuando \fB--max-unreadable\fR (64M si no se indica) seguidos no se pueden
+leer: casi siempre es un cable que se soltó o un disco que dejó de responder. Cuando una lectura falla se reintenta en trozos del
+tamaño de un sector del disco, así que un sector malo se pide una sola vez.
+Esto solo cubre el contenido de los archivos. Un directorio o la tabla de archivos que no se pueda leer termina la copia. Una
+carpeta cuya entrada vuelve a una que ya se copió (daño que fsck llama un clúster que da vueltas) se salta y se informa, y la
+orden termina con un estado de fallo, en vez de copiarse una y otra vez.
+.TP
+.B put \fIdestino\fR [partición] \fIorigen\fR \fIruta\fR [--force] [--quiet] [--verify] [--dry-run]
+Copia un archivo o carpeta al disco. Si \fIruta\fR es una carpeta que existe el origen va dentro, y si no \fIruta\fR es el nombre
+nuevo.
+.RS
+.TP
+.B \-\-verify
+Hace permanente lo escrito, le pide al sistema que olvide lo que recuerda del disco, relee cada archivo copiado y compara el
+SHA-256 con el del origen. Al final se abre el volumen de nuevo desde cero y se comprueba, así que también se detecta una FAT o
+una carpeta dañadas. Una diferencia es un fallo, y el archivo copiado no se deshace. Donde no se le puede decir al sistema que
+olvide lo que recuerda (todo menos Linux, y los discos en bruto de macOS) lo dice, y la relectura puede venir de la memoria.
+.TP
+.B \-\-dry-run
+Dice qué nombres se rechazarían o acortarían, y qué carpetas chocarían porque FATX ignora las mayúsculas, sin escribir nada.
+.RE
+.TP
+.B mkdir, rm, mv
+Crean una carpeta, quitan un archivo o carpeta (\fB-r\fR para una carpeta con cosas dentro), mueven o renombran. \fBrm -r\fR mira
+todo lo que borraría antes de borrar nada, y se niega, sin borrar nada, si una carpeta vuelve a otra de más arriba.
+.TP
+.B mount \fIdestino\fR [partición|all] [opciones]
+Muestra una partición como una carpeta (o una letra de unidad en Windows). Mira OPCIONES DE MONTAJE.
+.TP
+.B format \fIdestino\fR (--all | --partitions \fIa,b\fR | --whole) [--label \fINOMBRE\fR] [--cluster-size \fI16K\fR] [--content-size \fI100G\fR] [--dry-run] [--yes] [--confirm \fI"disk 3"\fR]
+Borra y organiza un disco de consola: \fB--all\fR todas las particiones, \fB--partitions\fR solo las nombradas (\fBcompat\fR rehace
+solo la partición de compatibilidad con Xbox 1), \fB--whole\fR un volumen sobre toda una imagen (solo imágenes) y \fB--dry-run\fR no
+escribe nada. Lista lo que se va a borrar y pide confirmación: un disco necesita que escribas su nombre o \fB--confirm\fR, una
+imagen necesita que escribas \fByes\fR o \fB--yes\fR. No sirve para memorias USB. No acepta las opciones de OPCIONES DE TODOS LOS
+DESTINOS.
+.TP
+.B new-image \fIarchivo\fR --size \fI8G\fR [--partition]
+Crea una imagen vacía para practicar: un disco entero (de al menos 5G, y el archivo solo ocupa el espacio de lo que se escribe) o,
+con \fB--partition\fR, una sola partición.
+.TP
+.B backup \fIdestino\fR \fIarchivo\fR [--no-verify] [--no-sparse] [--tolerate-read-errors [--max-unreadable \fITAMAÑO\fR]]
+Guarda todo el disco, con todas sus particiones, en un archivo, con un archivo \fB.sha256\fR al lado. Mira COPIAS DE SEGURIDAD.
+.TP
+.B restore \fIarchivo\fR \fIdestino\fR [--keep-header] [--no-verify] [--allow-incomplete] [--confirm \fI"disk 3"\fR] [--yes]
+Escribe una copia de seguridad en un disco. Mira COPIAS DE SEGURIDAD.
+.TP
+.B diff list \fIdestino\fR --diff \fIARCHIVO\fR [partición]
+Muestra lo que los cambios guardados con \fB--diff\fR le harían al disco. Mira CAMBIOS DE PRUEBA.
+.TP
+.B diff apply \fIdestino\fR \fIARCHIVO\fR \fIcopia\fR [--confirm \fI"disk 3"\fR] [--yes]
+Escribe esos cambios en el disco, tras una copia de seguridad verificada de él. Mira CAMBIOS DE PRUEBA.
+.TP
+.B diff discard \fIARCHIVO\fR [--yes]
+Borra un archivo de cambios. Mira CAMBIOS DE PRUEBA.
+.SH OPCIONES DE TODOS LOS DESTINOS
+Todas las órdenes que abren un disco o una imagen aceptan estas.
+.TP
+.BI \-\-diff " ARCHIVO"
+Guarda cada cambio en \fIARCHIVO\fR y nunca escribe en el disco. El disco se abre de solo lectura incluso para las órdenes que
+escriben. Pasa el mismo \fIARCHIVO\fR a las órdenes siguientes para ver los cambios; omítelo para ver el disco tal como está. El
+archivo se crea la primera vez que se escribe algo. Mira CAMBIOS DE PRUEBA para saber a qué está atado y cómo revisarlo, aplicarlo
+o descartarlo.
+.TP
+.BI \-\-offset " POS"
+La partición FATX empieza en el byte \fIPOS\fR (\fB0x130EB0000\fR, \fB4G\fR o bytes sueltos). Tiene que haber una firma XTAF o
+FATX allí.
+.TP
+.BI \-\-size " N"
+La partición mide \fIN\fR bytes (\fB8G\fR, \fB512M\fR). Sin ello, la partición llega hasta el final del disco o de la imagen. Tiene
+que ser exacto: decide dónde está la tabla de archivos.
+.TP
+.B \-\-cutname
+Acorta los nombres de más de 42 caracteres en vez de rechazarlos. Un nombre largo se convierte en su principio, una \fB~\fR, seis
+dígitos hexadecimales de un hash del nombre completo y su extensión, así que el mismo nombre da siempre el mismo resultado y los
+nombres que solo difieren después del corte siguen siendo distintos. El nombre largo sigue funcionando mientras se dé
+\fB\-\-cutname\fR.
+.SH CAMBIOS DE PRUEBA
+Con \fB\-\-diff\fR nunca se escribe en el disco, y los cambios van a un archivo. Tres órdenes se ocupan de él después.
+.TP
+.B diff list
+Compara los cambios con el disco y lista lo que se añadió (\fB+\fR), cambió (\fB~\fR) o quitó (\fB\-\fR). Se lee cada archivo en los
+dos lados, que es la única forma de estar seguro de lo que difiere, así que un disco grande tarda. Se puede parar, y no escribe
+nada.
+.TP
+.B diff apply
+Pide confirmación (un disco real necesita que escribas su nombre o lo des con \fB\-\-confirm\fR, una imagen acepta \fB\-\-yes\fR),
+hace una copia de seguridad verificada de todo el disco en \fIcopia\fR, escribe los cambios y luego vuelve a comprobar el disco.
+Guarda la copia en otro disco físico: el programa no puede saber si lo es. El archivo de cambios se conserva. Cada bloque se
+comprueba justo antes de escribirlo y un disco que haya cambiado desde entonces se rechaza.
+.TP
+.B diff discard
+Borra el archivo de cambios, después de preguntar. Solo borra archivos que sean archivos de cambios.
+.PP
+\fBA qué está atado el archivo.\fR A su longitud y a lo que hay guardado en cinco puntos del disco, no a cómo está conectado ni al
+tamaño de sector con que se muestra. El mismo disco en otro puerto (\fB/dev/sdb\fR un día, \fB/dev/sdc\fR al siguiente), por otro
+adaptador USB (uno que muestra sectores de 512 bytes o uno que muestra sectores de 4096) o con otro número de disco sigue
+sirviendo, y también una imagen que se movió o renombró, o una copia exacta de ella. El archivo guarda una nota del disco y de
+cómo estaba conectado, y \fBdiff list\fR y \fBdiff apply\fR la muestran junto a cómo está conectado ahora (\fBMade for:\fR,
+\fBUsed with:\fR). Un disco distinto, o este mismo después de haberlo escrito de otra forma, se rechaza. Los archivos hechos por
+las primeras versiones de este formato también estaban atados a la conexión, y se abren mientras el disco esté conectado como
+estaba. Los archivos \fBFXDIFF01\fR antiguos se rechazan y hay que volver a crearlos.
+.PP
+\fBSi aplicar se interrumpe.\fR Aplicar no es atómico: un corte de luz o un disco que falla puede pararlo a medias. Ejecuta
+\fBdiff apply\fR de nuevo con el mismo archivo. Mira cada bloque, salta los que ya son lo que los cambios dejan, escribe el resto y
+rechaza cualquier cosa inesperada. \fBdiff list\fR dice cuántos bloques ya están escritos. La copia que se hace al continuar es del
+disco tal como está entonces, así que guarda también la del primer intento. La otra salida segura es restaurar la copia verificada.
+Cuando todo está en el disco, \fBdiff apply\fR lo dice y no escribe nada, y el archivo se puede descartar. La escritura no se puede
+parar una vez que ha empezado, porque un disco a medio escribir es peor que uno terminado. Parar mientras se hace la copia es
+seguro.
+.SH COPIAS DE SEGURIDAD
+Una copia de seguridad es una copia en bruto de cada sector, como la que hace \fBdd\fR, con un archivo \fB.sha256\fR al lado que se
+comprueba antes de restaurar. Las partes vacías no se guardan donde el sistema de archivos lo permite (\fB\-\-no\-sparse\fR las
+guarda). La comprobación posterior a la escritura, salvo con \fB\-\-no\-verify\fR, relee el archivo después de pedirle al sistema
+que olvide lo que recuerda de él, de modo que prueba lo que llegó al disco.
+.PP
+\fB\-\-tolerate\-read\-errors\fR es para un disco viejo o que falla. Funciona en dos pasadas: primero cada parte que se lee bien de
+una vez, para que la mayoría sana quede a salvo antes de pedir las partes dañadas, y luego las partes que no se pudieron leer
+enteras, sector a sector. Lo que no se puede leer se sustituye por ceros y se lista en un informe \fB.bad-sectors.txt\fR, y la copia
+se marca como incompleta, en el informe y en el \fB.sha256\fR, así que borrar el informe no quita la marca. Se rinde y borra lo que
+escribió cuando \fB\-\-max\-unreadable\fR seguidos no se pueden leer (64M si no se indica, mínimo 512 bytes, y solo junto con
+\fB\-\-tolerate\-read\-errors\fR). Se puede parar en cualquier momento. Un disco que falla puede tardar segundos por cada sector
+malo. Para un daño así de grande una herramienta de recuperación como ddrescue lo hace mejor.
+.PP
+\fBrestore\fR comprueba la copia con su \fB.sha256\fR antes de escribir nada, necesita un destino al menos tan grande como el disco
+del que salió la copia, y relee el disco después salvo con \fB\-\-no\-verify\fR. Un disco real necesita que escribas su nombre o
+\fB\-\-confirm\fR. Una copia incompleta se rechaza salvo con \fB\-\-allow\-incomplete\fR, porque el disco que crea carece de los datos
+que no se pudieron leer. \fB\-\-keep\-header\fR deja como está el primer medio megabyte del destino, su sector de seguridad. Solo
+sirve para un disco que la consola ve con el mismo tamaño que el original.
+.SH OPCIONES DE MONTAJE
+.TP
+.B \-\-rw
+Permite escribir. Sin ella los montajes son de solo lectura.
+.TP
+.BI \-\-folder " RUTA"
+Monta en esta carpeta (Linux y macOS). \fB\-\-letter X:\fR es el equivalente de Windows.
+.TP
+.BI \-\-hold " SEGUNDOS"
+Se desmonta sola pasado este tiempo.
+.TP
+.BI \-\-uid " N" ", " \-\-gid " N"
+A quién pertenecen los archivos (Linux y macOS). Por defecto, el usuario que ejecuta el programa.
+.TP
+.BI \-\-mask " OCTAL"
+Bits de permiso que nadie tiene, como una umask (Linux y macOS). \fB022\fR por defecto, que muestra las carpetas como 755 y los
+archivos como 644. Un montaje en el que no se puede escribir nunca muestra bits de escritura.
+.TP
+.BI \-o " OPCIONES"
+Opciones de FUSE como las toma \fBmount \-o\fR, separadas por comas y repetibles: \fBallow_other\fR, \fBallow_root\fR,
+\fBdefault_permissions\fR, \fBnoexec\fR, \fBnosuid\fR, \fBauto_unmount\fR y así. \fBro\fR y \fBrw\fR significan lo mismo que omitir o
+dar \fB\-\-rw\fR. Las opciones desconocidas se pasan tal cual a FUSE.
+.TP
+.B \-\-background
+Monta y sigue en segundo plano, sin terminal, hasta que el disco se desmonte desde fuera (\fBfusermount3 \-u\fR, \fBumount\fR) o el
+proceso reciba SIGTERM. Lo que quedaba sin escribir se guarda antes. No se puede usar con \fB\-\-hold\fR.
+.TP
+.BI \-\-log " ARCHIVO"
+Con \fB\-\-background\fR, guarda en \fIARCHIVO\fR lo que imprime la copia en segundo plano.
+.PP
+Sin \fB\-\-background\fR la orden se queda en primer plano hasta que se pulse Enter o Ctrl+C. También termina cuando el disco se
+desmonta desde fuera.
+.SH ESTADO DE SALIDA
+0 si todo fue bien, 1 cuando la orden no se pudo hacer o terminó con algo que falló o con un aviso (una carpeta saltada, partes de
+un archivo rellenadas con ceros), 2 cuando se usó mal, 130 cuando se canceló.
+.SH EJEMPLOS
+Probar una copia a un disco real sin tocarlo, mirar lo que cambiaría y aplicarla detrás de una copia de seguridad guardada en
+otro disco:
+.PP
+.nf
+sudo freexplorer-rs put disk:sdb content ~/juegos/MiJuego \\Games \-\-diff ~/prueba.fxdiff
+sudo freexplorer-rs ls disk:sdb content \\Games \-\-diff ~/prueba.fxdiff
+sudo freexplorer-rs diff list disk:sdb \-\-diff ~/prueba.fxdiff content
+sudo freexplorer-rs diff apply disk:sdb ~/prueba.fxdiff /media/otro/antes.img \-\-confirm "disk sdb"
+.fi
+.PP
+Copiar archivos a un disco y comprobar que llegaron:
+.PP
+.nf
+sudo freexplorer-rs put disk:sdb content ~/juegos/MiJuego \\Games \-\-dry\-run
+sudo freexplorer-rs put disk:sdb content ~/juegos/MiJuego \\Games \-\-verify
+.fi
+.PP
+Hacer copia de un disco que empieza a fallar, parando si no se puede leer un tramo largo:
+.PP
+.nf
+sudo freexplorer-rs backup disk:sdb /media/otro/xbox.img \-\-tolerate\-read\-errors \-\-max\-unreadable 16M
+.fi
+.PP
+Montar para tu propio usuario, en segundo plano:
+.PP
+.nf
+sudo freexplorer-rs mount disk:sdb content \-\-rw \-\-folder /mnt/xbox \e
+     \-\-uid $(id \-u) \-\-gid $(id \-g) \-\-background
+fusermount3 \-u /mnt/xbox
+.fi
+.SH ARCHIVOS
+.TP
+.I NOMBRE.sha256
+Junto a una copia de seguridad: su suma de comprobación, y la marca de que está incompleta cuando lo está.
+.TP
+.I NOMBRE.bad-sectors.txt
+Junto a una copia de seguridad, o a un archivo copiado con \fB--tolerate-read-errors\fR: los rangos que no se pudieron leer y se
+rellenaron con ceros.
+.TP
+.I recovery-report.txt
+En la carpeta a la que copia \fBrecover --extract\fR: lo que vale cada archivo.
+.TP
+.I lost_found/FILE000, FILE001, ...
+En un disco que \fBfsck --fix\fR reparó: cadenas de clústeres que no eran de nadie, guardadas como archivos.
+.TP
+.I lost_found/README.txt
+Dice qué carpetas sacó \fBfsck --fix\fR, y qué FILE guarda lo que había en ellas.
+.TP
+.I *.fxdiff
+Los cambios de una prueba (\fB--diff\fR).
+.SH VÉASE TAMBIÉN
+freexplorer-rs-gui(1), fusermount3(1), mount.fuse3(8)

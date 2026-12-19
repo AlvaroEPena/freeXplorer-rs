@@ -2,14 +2,16 @@
 name = "freexplorer-rs-gui"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
 [dependencies]
 chrono = "0.4.45"
-eframe = { version = "0.36.2", default-features = false, features = ["accesskit", "default_fonts", "links", "wayland", "x11", "glow"] }
-egui_extras = "0.36.2"
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "links", "wayland", "x11", "glow"] }
+egui_extras = "0.37.0"
+freexplorer-rs = { version = "1.0.0", path = "../fx-cli" }
 fx_core = { version = "1.0.0", path = "../fx-core" }
 fx_mount = { version = "1.0.0", path = "../fx-mount" }
 fx_platform = { version = "1.0.0", path = "../fx-platform" }

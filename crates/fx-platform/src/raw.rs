@@ -82,6 +82,20 @@ impl SectorIo for RawDisk {
     fn flush(&self) -> io::Result<()> {
         if self.writable { self.file.sync_all() } else { Ok(()) }
     }
+
+    fn drop_cache(&self) -> io::Result<bool> {
+        if self.writable {
+            self.file.sync_all()?;
+        }
+        // macOS opens /dev/rdiskN, the raw device, which doesn't go through the system's cache at
+        // all, so what is read from it comes from the drive
+        #[cfg(target_os = "macos")]
+        {
+            return Ok(true);
+        }
+        #[cfg(not(target_os = "macos"))]
+        fx_core::device::drop_file_cache(&self.file)
+    }
 }
 
 pub(crate) fn open_raw(
@@ -110,12 +124,39 @@ pub(crate) fn open_raw(
 
 fn describe(err: io::Error, name: &str) -> io::Error {
     match err.kind() {
-        io::ErrorKind::PermissionDenied => io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            format!("the system won't let this program open {name}. Run it as an administrator (or with sudo)."),
-        ),
+        io::ErrorKind::PermissionDenied => {
+            let linux = if cfg!(target_os = "linux") {
+                " On Linux you can also give your user access to the device with a udev rule, see \"Running without administrator rights\" in the README."
+            } else {
+                ""
+            };
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!(
+                    "the system won't let this program open {name}. Run it as an administrator (or with sudo).{linux}"
+                ),
+            )
+        }
         io::ErrorKind::NotFound => io::Error::new(io::ErrorKind::NotFound, format!("there is no {name}.")),
         _ if err.raw_os_error() == Some(32) => io::Error::other(format!("{name} is in use by another program.")),
         _ => err,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_open_says_what_to_do() {
+        let err = describe(io::Error::from(io::ErrorKind::PermissionDenied), "disk sdb");
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        let text = err.to_string();
+        assert!(
+            text.contains("open disk sdb") && text.contains("administrator"),
+            "{text}"
+        );
+        // on Linux there is a way that doesn't need root, and it says where it is described
+        assert_eq!(text.contains("udev rule"), cfg!(target_os = "linux"), "{text}");
     }
 }
