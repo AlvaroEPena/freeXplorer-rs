@@ -25,7 +25,8 @@ impl FatxVolume {
         self.require_directory(directory)?;
         self.require_live(directory)?;
         self.ensure_listing(directory)?;
-        Ok(self.listing(directory).get(name))
+        let name = self.adjusted_name(name).into_owned();
+        Ok(self.listing(directory).get(&name))
     }
 
     /// Accepts either slash. Gives None when something along the way is missing.
@@ -36,7 +37,8 @@ impl FatxVolume {
                 return Ok(None);
             }
             self.ensure_listing(node)?;
-            match self.listing(node).get(part) {
+            let part = self.adjusted_name(part).into_owned();
+            match self.listing(node).get(&part) {
                 Some(next) => node = next,
                 None => return Ok(None),
             }
@@ -65,6 +67,8 @@ impl FatxVolume {
         let mut node = self.root;
         for part in name::split_path(path) {
             self.ensure_listing(node)?;
+            let part = self.adjusted_name(part).into_owned();
+            let part = part.as_str();
             node = match self.listing(node).get(part) {
                 Some(next) if self.nodes[next.0].is_directory() => next,
                 Some(next) => {
@@ -83,6 +87,8 @@ impl FatxVolume {
         self.require_writable()?;
         self.require_directory(parent)?;
         self.require_live(parent)?;
+        let name = self.adjusted_name(name).into_owned();
+        let name = name.as_str();
         name::require(name)?;
         if self.path_of(parent).trim_end_matches('\\').len() + 1 + name.len() > MAX_PATH_LENGTH {
             return Err(Error::fatx(
@@ -122,6 +128,7 @@ impl FatxVolume {
     pub fn delete(&mut self, id: NodeId) -> Result<()> {
         self.require_writable()?;
         self.require_live(id)?;
+        self.require_not_read_only(id)?;
         if self.nodes[id.0].parent.is_none() {
             return Err(Error::fatx(
                 ErrorKind::InvalidOperation,
@@ -152,6 +159,7 @@ impl FatxVolume {
     pub fn rename(&mut self, id: NodeId, new_parent: NodeId, new_name: &str, replace_existing: bool) -> Result<()> {
         self.require_writable()?;
         self.require_live(id)?;
+        self.require_not_read_only(id)?;
         self.require_directory(new_parent)?;
         self.require_live(new_parent)?;
         let Some(old_parent) = self.nodes[id.0].parent else {
@@ -160,6 +168,8 @@ impl FatxVolume {
                 "can't rename the root directory",
             ));
         };
+        let new_name = self.adjusted_name(new_name).into_owned();
+        let new_name = new_name.as_str();
         name::require(new_name)?;
         let below = if self.nodes[id.0].is_directory() {
             self.deepest_below(id)?
@@ -279,6 +289,11 @@ impl FatxVolume {
             for child in self.child_ids(dir)? {
                 let child_length = length + 1 + self.nodes[child.0].name.len();
                 deepest = deepest.max(child_length);
+                if deepest > MAX_PATH_LENGTH {
+                    // nothing that long can be written, which is all the answer is used for, and
+                    // a folder that leads back to one above it would never come to an end
+                    return Ok(deepest);
+                }
                 if self.nodes[child.0].is_directory() {
                     pending.push((child, child_length));
                 }
@@ -303,6 +318,17 @@ impl FatxVolume {
 
     fn load_listing(&mut self, directory: NodeId) -> Result<()> {
         self.ensure_map(directory)?;
+        let first_new_node = self.nodes.len();
+        let result = self.load_listing_contents(directory);
+        if result.is_err() {
+            // Parsing can allocate nodes before a later read/validation error. None of
+            // those nodes were attached to a live listing, so discard them on failure.
+            self.nodes.truncate(first_new_node);
+        }
+        result
+    }
+
+    fn load_listing_contents(&mut self, directory: NodeId) -> Result<()> {
         let mut listing = Listing::new();
         for e in self.nodes[directory.0].map.as_ref().unwrap().extents() {
             for i in 0..e.length {
@@ -321,11 +347,33 @@ impl FatxVolume {
                     break 'clusters;
                 }
 
+                // Do not let a corrupt/cyclic directory chain allocate an unbounded
+                // in-memory listing. Treat entries beyond the console's supported
+                // limit as corruption rather than silently truncating the directory.
+                if listing.slots.len() >= MAX_ENTRIES_PER_DIRECTORY {
+                    return Err(Error::fatx(
+                        ErrorKind::Corrupt,
+                        format!(
+                            "{}: directory has more than {MAX_ENTRIES_PER_DIRECTORY} entries",
+                            self.path_of(directory)
+                        ),
+                    ));
+                }
+
                 let slot = listing.slots.len();
-                if len == 0xE5 || len as usize > MAX_LENGTH {
-                    // deleted, or junk that can't be used. the slot stays free
+                if len == 0xE5 {
+                    // deleted; the slot stays free
                     listing.slots.push(None);
                     continue;
+                }
+                if len as usize > MAX_LENGTH {
+                    return Err(Error::fatx(
+                        ErrorKind::Corrupt,
+                        format!(
+                            "{}: directory entry has invalid name length {len}",
+                            self.path_of(directory)
+                        ),
+                    ));
                 }
 
                 let mut node = self.parse_entry(raw, len as usize);
@@ -342,7 +390,7 @@ impl FatxVolume {
         Ok(())
     }
 
-    fn parse_entry(&self, raw: &[u8], name_length: usize) -> Node {
+    pub(super) fn parse_entry(&self, raw: &[u8], name_length: usize) -> Node {
         let name: String = raw[2..2 + name_length].iter().map(|&b| b as char).collect();
         let mut node = Node::new(&name, Attributes(raw[1]));
         node.first_cluster = self.read_u32(&raw[0x2C..]);
@@ -402,7 +450,7 @@ impl FatxVolume {
 
     /// Picks the slot a new entry will go in: the first deleted one, or the end of the
     /// directory. Adds a cluster to the directory if it's out of room.
-    fn reserve_slot(&mut self, directory: NodeId) -> Result<usize> {
+    pub(super) fn reserve_slot(&mut self, directory: NodeId) -> Result<usize> {
         self.ensure_listing(directory)?;
         if let Some(free) = self.listing(directory).slots.iter().position(Option::is_none) {
             return Ok(free);
@@ -431,7 +479,7 @@ impl FatxVolume {
         Ok(slot)
     }
 
-    fn attach(&mut self, parent: NodeId, id: NodeId, slot: usize) -> Result<()> {
+    pub(super) fn attach(&mut self, parent: NodeId, id: NodeId, slot: usize) -> Result<()> {
         self.nodes[id.0].parent = Some(parent);
         self.nodes[id.0].slot = slot;
         let key = Listing::key(&self.nodes[id.0].name);
@@ -446,7 +494,7 @@ impl FatxVolume {
     }
 
     /// Takes a node out of its parent's listing and marks the slot deleted on disk.
-    fn detach(&mut self, id: NodeId) -> Result<()> {
+    pub(super) fn detach(&mut self, id: NodeId) -> Result<()> {
         let parent = self.nodes[id.0].parent.expect("only the root has no parent");
         self.ensure_listing(parent)?;
         let slot = self.nodes[id.0].slot;

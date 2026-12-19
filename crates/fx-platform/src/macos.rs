@@ -37,19 +37,14 @@ pub fn list_disks() -> Vec<DiskInfo> {
     diskutil::list(&diskutil)
 }
 
-pub fn open_disk(disk: &DiskInfo, writable: bool) -> io::Result<Device> {
+pub fn open_disk(disk: &DiskInfo, writable: bool, allow_pc_disk: bool) -> io::Result<Device> {
     let now = list_disks().into_iter().find(|d| d.id == disk.id).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("Disk {} isn't connected any more.", disk.id),
         )
     })?;
-    if now.length != disk.length || now.sector_size != disk.sector_size {
-        return Err(io::Error::other(format!(
-            "Disk {} is a different drive now. It was {} bytes when the list was loaded and it is {} bytes now.",
-            disk.id, disk.length, now.length
-        )));
-    }
+    crate::validate_open(disk, &now, writable, allow_pc_disk)?;
     // macOS won't let anything write to a disk that has volumes mounted from it
     if writable && now.has_volumes {
         let unmounted = Command::new("diskutil")
@@ -63,7 +58,7 @@ pub fn open_disk(disk: &DiskInfo, writable: bool) -> io::Result<Device> {
             )));
         }
     }
-    open_raw(&now.path, &format!("disk {}", now.id), now.length, now.sector_size, writable, |_| {}).map_err(|e| {
+    let opened = open_raw(&now.path, &format!("disk {}", now.id), now.length, now.sector_size, writable, |_| {}).map_err(|e| {
         if e.kind() == io::ErrorKind::PermissionDenied {
             io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -75,7 +70,15 @@ pub fn open_disk(disk: &DiskInfo, writable: bool) -> io::Result<Device> {
         } else {
             e
         }
-    })
+    })?;
+    // Re-enumerate after opening as well. On macOS the drive may have been swapped while
+    // diskutil was unmounting its volumes.
+    let after_open = list_disks()
+        .into_iter()
+        .find(|d| d.id == disk.id)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the disk disappeared while opening it"))?;
+    crate::validate_open(disk, &after_open, writable, allow_pc_disk)?;
+    Ok(opened)
 }
 
 pub fn is_elevated() -> bool {

@@ -232,6 +232,7 @@ pub fn list(roots: &Roots) -> Vec<DiskInfo> {
             path: roots.dev.join(&name).to_string_lossy().into_owned(),
             length: sectors * 512,
             sector_size: number(&base.join("queue").join("logical_block_size")).unwrap_or(512) as u32,
+            physical_sector_size: number(&base.join("queue").join("physical_block_size")).unwrap_or(0) as u32,
             model: format!("{vendor} {product}").trim().to_string(),
             serial: read(&base.join("device").join("serial")).unwrap_or_default(),
             bus: bus_of(&name, device_path.as_deref()).to_string(),

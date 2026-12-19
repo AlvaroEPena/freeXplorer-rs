@@ -1,0 +1,292 @@
+.TH FREEXPLORER-RS 1 "" "freeXplorer-rs" "User Commands"
+.SH NAME
+freexplorer-rs \- read, write, mount, check, back up and format Xbox 360 FATX drives
+.SH SYNOPSIS
+.B freexplorer-rs
+.I command
+.RI [ options ]
+.SH DESCRIPTION
+A
+.I target
+is a physical disk (\fBdisk:sdb\fR on Linux, \fBdisk:3\fR on Windows), the path of a raw image file, or the
+folder a USB drive that a console set up is mounted in (the one with the \fBXbox360\fR folder in it,
+or that folder). The files \fBData0000\fR, \fBData0001\fR and so on in it are read and written as one
+drive. It can't be formatted here or have a backup restored onto it. \fBinfo --find-volumes\fR reads
+all of a drive and says where every volume is.
+Physical disks need root (or an administrator prompt). The partitions of a console drive are called
+\fBcontent\fR, \fBcompat\fR, \fBsysext\fR and \fBsysext2\fR (\fBsyscache\fR and \fBgamecache\fR are listed too, but they aren't FATX on a hard
+drive), and the short names of fatx work as well: \fBx2\fR, \fBx1\fR, \fBse1\fR, \fBse2\fR, \fBsc\fR, \fBgc\fR and \fBxdv\fR. A memory unit has \fBsyscache\fR and \fBcontent\fR, and a devkit drive has
+\fBdashboard\fR (\fBxdv\fR) and \fBcontent\fR. Everything is read-only unless the command
+changes things.
+.PP
+The same operations are in the window, \fBfreexplorer-rs-gui\fR(1), except repairing with \fBfsck --fix\fR, \fBrecover\fR and
+\fBget\fR and \fBput\fR as commands. Reviewing, applying and discarding try-out
+changes, and making a backup that keeps going past unreadable parts, are in both.
+.SH PERMISSIONS
+Opening a physical disk needs permission on its device file, which root has. On Linux the program doesn't ask
+for more than that, so a group can be given access to one drive with a udev rule instead of running as root.
+\fBlist \-\-scan\fR only looks inside the disks when it runs as root. See "Running without administrator
+rights" in the README and the template \fBpackaging/70\-freexplorer\-rs.rules\fR. Whoever has access to a raw
+disk can read and write every byte of it, so open up only the drive that is meant.
+.SH COMMANDS
+.TP
+.B list [--scan]
+Show the disks connected to this computer, with how each one is addressed (\fB512 B sectors\fR, or \fB512 B
+sectors, 4096 B physical\fR for a 512e drive) and a note when it is not the 512-byte sectors a console drive
+normally shows, which is usually an adapter's 4K mode.
+.TP
+.B info \fItarget\fR [--usage]
+Show the partitions on a drive or image, and for a disk how it is addressed. \fB--usage\fR adds how much of each partition is
+used. \fB--find-volumes\fR reads all of the drive and says where every XTAF or FATX volume is, for a drive that isn't recognised.
+.TP
+.B recover \fItarget\fR [partition] [--extract \fIfolder\fR] [--path \fItext\fR] [--only-intact] [--all] [--no-leaked-chains]
+Looks for files and folders that were deleted. It never writes to the drive. A deleted entry keeps its
+name, size and date but not its list of clusters, so that is guessed from the first cluster on, taking
+the free ones one after the other. Each one is called \fBintact\fR (its clusters were free and in one
+run), \fBscattered\fR (clusters in use had to be skipped), \fBcontested\fR (another deleted file's guess has
+some of the same clusters) or \fBlost\fR (nothing to read). \fB--extract\fR copies what can be read to a
+folder of this computer, with a \fBrecovery-report.txt\fR. \fB--path\fR keeps what has the text in its path,
+\fB--all\fR lists what is lost too, and \fB--only-intact\fR leaves out the rest.
+.TP
+.B fsck \fItarget\fR [partition] [--fix [--auto | --yes | --no]]
+Check a partition for damage. \fB--fix\fR asks about each repair before it makes it, and nothing is
+changed that isn't said yes to. It cuts a chain that goes wrong, sets a size to what the chain
+holds, gives a file its own copy of clusters that it shares with another, marks as deleted the entries of a
+folder that have a name length nothing can have (which is what keeps the folder from being read), and moves
+clusters that nothing uses into a \fBlost_found\fR folder as files named \fBFILE000\fR and so on. When marking
+those entries isn't wanted, or a folder has more entries than a console reads, the folder can be ended or taken out
+instead: what it held is moved into \fBlost_found\fR as well, and \fBlost_found/README.txt\fR says which folder it was. Clusters that nothing
+uses are only looked at once no errors are left. \fB--auto\fR answers yes to what loses nothing
+and leaves the rest. \fB--yes\fR answers yes to every question, except to releasing clusters that
+nothing uses, which it never does. \fB--no\fR answers no to all of them, which shows what would
+be asked. Try a repair with \fB--diff\fR first, or back the drive up.
+.TP
+.B ls \fItarget\fR [partition] [path] [-l]
+List a directory.
+.TP
+.B label \fItarget\fR [partition] [\fINAME\fR | --clear]
+Show the volume label, or set it (15 characters at most) or remove it.
+.TP
+.B get \fItarget\fR [partition] \fIpath\fR \fIdestination\fR [--force] [--quiet] [--tolerate-read-errors [--max-unreadable \fISIZE\fR]]
+Copy a file or folder from the drive to this computer.
+With \fB--tolerate-read-errors\fR a part of a file that can't be read is replaced with zeros and listed in a
+\fB.bad-sectors.txt\fR report next to the copy, and sectors that follow each other are one entry. The command
+then ends with a warning status. It stops, keeping what it copied, when \fB--max-unreadable\fR (64M unless
+given) in a row can't be read: that is nearly always a cable that came out or a drive that stopped answering.
+This only covers the contents of files. A directory or the file table that can't be read ends the copy. A folder whose entry
+leads back to one that was already copied (damage that fsck calls a cluster that loops back) is skipped and reported, and the
+command ends with a failure status, instead of being copied over and over.
+.TP
+.B put \fItarget\fR [partition] \fIsource\fR \fIpath\fR [--force] [--quiet] [--verify] [--dry-run]
+Copy a file or folder onto the drive. If \fIpath\fR is a folder that exists the source goes inside it,
+otherwise \fIpath\fR is the new name.
+.RS
+.TP
+.B \-\-verify
+Make what was written permanent, ask the system to forget what it remembers of the drive, read each copied file
+back and compare SHA-256 with the source. At the end the volume is opened again from scratch and checked, so a
+damaged FAT or folder is found too. A mismatch is a failure, and the copied file is not rolled back. Where
+the system can't be told to forget what it remembers (everything but Linux, and macOS raw disks) it says so,
+and the read back may have come from memory.
+.TP
+.B \-\-dry-run
+Say which names would be refused or shortened, and which folders would clash because FATX ignores capital
+letters, without writing anything.
+.RE
+.TP
+.B mkdir, rm, mv
+Make a folder, remove a file or folder (\fB-r\fR for a folder with things in it), move or rename. \fBrm -r\fR looks at everything
+it would delete before it deletes any of it, and refuses, deleting nothing, if a folder leads back to one above it.
+.TP
+.B mount \fItarget\fR [partition|all] [options]
+Show a partition as a folder (or a drive letter on Windows). See MOUNT OPTIONS.
+.TP
+.B format \fItarget\fR (--all | --partitions \fIa,b\fR | --whole) [--label \fINAME\fR] [--cluster-size \fI16K\fR] [--content-size \fI100G\fR] [--dry-run] [--yes] [--confirm \fI"disk 3"\fR]
+Erase and lay out a console drive: \fB--all\fR every partition, \fB--partitions\fR only those named (\fBcompat\fR redoes just the
+Xbox 1 Compatibility partition), \fB--whole\fR one volume over a whole image (images only), and \fB--dry-run\fR writes nothing.
+It lists what will be erased and asks for confirmation: a disk needs its name typed or \fB--confirm\fR, an image needs
+\fByes\fR typed or \fB--yes\fR. Not for USB drives. It does not take the options in OPTIONS FOR EVERY TARGET.
+.TP
+.B new-image \fIfile\fR --size \fI8G\fR [--partition]
+Make an empty image to practise on: a whole drive (at least 5G, and the file only takes the room of what is written) or, with
+\fB--partition\fR, a single partition.
+.TP
+.B backup \fItarget\fR \fIfile\fR [--no-verify] [--no-sparse] [--tolerate-read-errors [--max-unreadable \fISIZE\fR]]
+Save the whole drive, every partition, to one file, with a \fB.sha256\fR file next to it. See BACKUPS.
+.TP
+.B restore \fIfile\fR \fItarget\fR [--keep-header] [--no-verify] [--allow-incomplete] [--confirm \fI"disk 3"\fR] [--yes]
+Write a backup onto a drive. See BACKUPS.
+.TP
+.B diff list \fItarget\fR --diff \fIFILE\fR [partition]
+Show what the changes kept by \fB--diff\fR would do to the drive. See TRY-OUT CHANGES.
+.TP
+.B diff apply \fItarget\fR \fIFILE\fR \fIbackup\fR [--confirm \fI"disk 3"\fR] [--yes]
+Write those changes to the drive, after a verified backup of it. See TRY-OUT CHANGES.
+.TP
+.B diff discard \fIFILE\fR [--yes]
+Delete a changes file. See TRY-OUT CHANGES.
+.SH OPTIONS FOR EVERY TARGET
+Every command that opens a drive or an image takes these.
+.TP
+.BI \-\-diff " FILE"
+Keep every change in \fIFILE\fR and never write to the drive. The drive is opened read-only even for
+commands that write. Give the same \fIFILE\fR to later commands to see the changes; leave it out to see
+the drive as it is. The file is made the first time something is written. See TRY-OUT CHANGES for how it is
+tied to the drive and how to review, apply or discard it.
+.TP
+.BI \-\-offset " POS"
+The FATX partition starts at byte \fIPOS\fR (\fB0x130EB0000\fR, \fB4G\fR or plain bytes). There has to be an
+XTAF or FATX signature there.
+.TP
+.BI \-\-size " N"
+The partition is \fIN\fR bytes long (\fB8G\fR, \fB512M\fR). Without it the partition runs to the end of the
+drive or image. It has to be exact: it decides where the file table is.
+.TP
+.B \-\-cutname
+Shorten names longer than 42 characters instead of refusing them. A long name becomes its start, a
+\fB~\fR, six hex digits of a hash of the whole name and its extension, so the same name always gives the same
+result and names that only differ after the cut stay different. The long name keeps working as long as
+\fB\-\-cutname\fR is given.
+.SH TRY-OUT CHANGES
+With \fB\-\-diff\fR the drive is never written to, and the changes go in a file. Three commands deal with it
+afterwards.
+.TP
+.B diff list
+Compare the changes with the drive and list what was added (\fB+\fR), changed (\fB~\fR) or removed (\fB\-\fR).
+Every file is read on both sides, which is the only way to be sure of what differs, so a big drive takes a
+while. It can be stopped, and it writes nothing.
+.TP
+.B diff apply
+Ask for confirmation (a real drive needs its name typed or given with \fB\-\-confirm\fR, an image takes
+\fB\-\-yes\fR), make a verified backup of the whole drive in \fIbackup\fR, write the changes, then check the drive
+again. Keep the backup on another physical drive: the program can't tell if it is. The changes file is kept.
+Each block is checked immediately before it is written and a drive that changed since is refused.
+.TP
+.B diff discard
+Delete the changes file, after asking. It only deletes files that are changes files.
+.PP
+\fBWhat the file is tied to.\fR Its length and what is stored at five places on the drive, not
+how it is connected and not the sector size it is shown with. The same drive on another port (\fB/dev/sdb\fR one day, \fB/dev/sdc\fR the next), through
+another USB adapter (one that shows 512-byte sectors or one that shows 4096-byte ones) or with another disk number still fits, and so does an image that was moved or renamed,
+or an exact copy of it. The file keeps a note of the drive and how it was connected, and \fBdiff list\fR and
+\fBdiff apply\fR show it next to the way the drive is connected now (\fBMade for:\fR, \fBUsed with:\fR). A
+different drive, or this one after it was written to some other way, is refused. Files made by the first
+versions of this format were also tied to the connection, and open while the drive is connected the way it was.
+Old \fBFXDIFF01\fR files are refused and have to be recreated.
+.PP
+\fBIf applying is interrupted.\fR Applying is not atomic: a power cut or a failing drive can stop it half way. Run
+\fBdiff apply\fR again with the same file. It looks at every block, skips those that already are what the
+changes make them, writes the rest and refuses anything unexpected. \fBdiff list\fR says how many blocks are
+already written. The backup made when you go on is of the drive as it is then, so keep the one from the first
+attempt too. The other safe way out is to restore the verified backup. Once everything is on the drive,
+\fBdiff apply\fR says so and writes nothing, and the file can be discarded. Writing can't be stopped once it has
+started, because a half written drive is worse than a finished one. Stopping while the backup is made is safe.
+.SH BACKUPS
+A backup is a raw copy of every sector, like \fBdd\fR makes, with a \fB.sha256\fR file next to it that is checked
+before a restore. Empty parts are not stored where the file system allows it (\fB\-\-no\-sparse\fR stores them).
+The check after writing, unless \fB\-\-no\-verify\fR, reads the file back after asking the system to forget what
+it remembers of it, so it tests what reached the disk.
+.PP
+\fB\-\-tolerate\-read\-errors\fR is for an old or failing drive. It works in two passes: first every part that
+reads fine in one go, so the healthy majority is safe before the damaged parts are asked for, and then the parts
+it couldn't read whole, a sector at a time. What can't be read is replaced with zeros and listed in a
+\fB.bad-sectors.txt\fR report, and the backup is marked incomplete, in the report and in the \fB.sha256\fR, so
+deleting the report doesn't remove the mark. It gives up and deletes what it wrote when \fB\-\-max\-unreadable\fR
+in a row can't be read (64M unless given, at least 512 bytes, and only together with
+\fB\-\-tolerate\-read\-errors\fR). It can be stopped at any time. A failing drive can take seconds for each bad
+sector. For damage this big a recovery tool such as ddrescue does a better job.
+.PP
+\fBrestore\fR checks the backup against its \fB.sha256\fR before anything is written, needs a target at least as
+big as the drive the backup came from, and reads the drive back afterwards unless \fB\-\-no\-verify\fR. A real
+drive needs its name typed or given with \fB\-\-confirm\fR. An incomplete backup is refused unless
+\fB\-\-allow\-incomplete\fR is given, because the drive it makes is missing the data that couldn't be read.
+\fB\-\-keep\-header\fR leaves the target's own first 512 KB, its security sector, as it is. It is only for a drive
+the console sees at the same size as the original.
+.SH MOUNT OPTIONS
+.TP
+.B \-\-rw
+Allow writing. Mounts are read-only without it.
+.TP
+.BI \-\-folder " PATH"
+Mount on this folder (Linux and macOS). \fB\-\-letter X:\fR is the Windows equivalent.
+.TP
+.BI \-\-hold " SECONDS"
+Unmount by itself after this long.
+.TP
+.BI \-\-uid " N" ", " \-\-gid " N"
+Who the files belong to (Linux and macOS). The user running the program by default.
+.TP
+.BI \-\-mask " OCTAL"
+Permission bits nobody gets, like a umask (Linux and macOS). \fB022\fR by default, which shows folders as 755
+and files as 644. A mount that can't be written never shows write bits.
+.TP
+.BI \-o " OPTIONS"
+FUSE options as \fBmount \-o\fR takes them, comma separated and repeatable: \fBallow_other\fR,
+\fBallow_root\fR, \fBdefault_permissions\fR, \fBnoexec\fR, \fBnosuid\fR, \fBauto_unmount\fR and so on.
+\fBro\fR and \fBrw\fR mean the same as leaving out or giving \fB\-\-rw\fR. Unknown options are passed to FUSE as they are.
+.TP
+.B \-\-background
+Mount, then carry on in the background with no terminal until the drive is unmounted from outside
+(\fBfusermount3 \-u\fR, \fBumount\fR) or the process gets SIGTERM. What was left unwritten is saved first.
+Can't be used with \fB\-\-hold\fR.
+.TP
+.BI \-\-log " FILE"
+With \fB\-\-background\fR, keep what the background copy prints in \fIFILE\fR.
+.PP
+Without \fB\-\-background\fR the command stays in the foreground until Enter or Ctrl+C. It also ends when the
+drive is unmounted from outside.
+.SH EXIT STATUS
+0 on success, 1 when the command could not be done or finished with something that failed or a warning (a folder skipped, parts
+of a file that were zero-filled), 2 when it was used wrong, 130 when cancelled.
+.SH EXAMPLES
+Try a copy onto a real drive without touching it, look at what it would change, and apply it behind a backup
+kept on another drive:
+.PP
+.nf
+sudo freexplorer-rs put disk:sdb content ~/games/MyGame \\Games \-\-diff ~/try.fxdiff
+sudo freexplorer-rs ls disk:sdb content \\Games \-\-diff ~/try.fxdiff
+sudo freexplorer-rs diff list disk:sdb \-\-diff ~/try.fxdiff content
+sudo freexplorer-rs diff apply disk:sdb ~/try.fxdiff /media/other/before.img \-\-confirm "disk sdb"
+.fi
+.PP
+Copy files to a drive and check they arrived:
+.PP
+.nf
+sudo freexplorer-rs put disk:sdb content ~/games/MyGame \\Games \-\-dry\-run
+sudo freexplorer-rs put disk:sdb content ~/games/MyGame \\Games \-\-verify
+.fi
+.PP
+Back up a drive that is starting to fail, stopping if a long stretch can't be read:
+.PP
+.nf
+sudo freexplorer-rs backup disk:sdb /media/other/xbox.img \-\-tolerate\-read\-errors \-\-max\-unreadable 16M
+.fi
+.PP
+Mount for your own user, in the background:
+.PP
+.nf
+sudo freexplorer-rs mount disk:sdb content \-\-rw \-\-folder /mnt/xbox \e
+     \-\-uid $(id \-u) \-\-gid $(id \-g) \-\-background
+fusermount3 \-u /mnt/xbox
+.fi
+.SH FILES
+.TP
+.I NAME.sha256
+Beside a backup: its checksum, and the mark that it is incomplete when it is.
+.TP
+.I NAME.bad-sectors.txt
+Beside a backup, or a file copied with \fB--tolerate-read-errors\fR: the ranges that couldn't be read and were filled with zeros.
+.TP
+.I recovery-report.txt
+In the folder \fBrecover --extract\fR copies to: what each file is worth.
+.TP
+.I lost_found/FILE000, FILE001, ...
+On a drive that \fBfsck --fix\fR repaired: chains of clusters that belonged to nothing, kept as files.
+.TP
+.I lost_found/README.txt
+Says which folders \fBfsck --fix\fR took out, and which FILE holds what was in them.
+.TP
+.I *.fxdiff
+The changes of a try-out (\fB--diff\fR).
+.SH SEE ALSO
+freexplorer-rs-gui(1), fusermount3(1), mount.fuse3(8)

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=freeXplorer-rs
+GenericName=Xbox 360 drive explorer
+Comment=Look inside, back up and manage Xbox 360 hard drives
+Exec=freexplorer-rs-gui %f
+Icon=freexplorer-rs
+Terminal=false
+Categories=System;Filesystem;
+Keywords=Xbox;Xbox 360;FATX;XTAF;hard drive;backup;
+StartupWMClass=freeXplorer-rs

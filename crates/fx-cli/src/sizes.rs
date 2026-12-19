@@ -39,6 +39,28 @@ pub fn parse(text: &str) -> Result<u64, CliError> {
     Ok((value * scale as f64) as u64)
 }
 
+/// Where something starts on a drive: bytes as 0x130EB0000 or 5100273664, or like a size with
+/// a unit (4G, 512K). Unlike a size it may be zero.
+pub fn parse_position(text: &str) -> Result<u64, CliError> {
+    let trimmed = text.trim();
+    let hex = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"));
+    if let Some(digits) = hex {
+        return u64::from_str_radix(&digits.replace('_', ""), 16).map_err(|_| {
+            CliError::Usage(format!(
+                "\"{trimmed}\" isn't a position. Use bytes, like 0x130EB0000 or 4G."
+            ))
+        });
+    }
+    if trimmed.parse::<u64>() == Ok(0) {
+        return Ok(0);
+    }
+    parse(trimmed).map_err(|_| {
+        CliError::Usage(format!(
+            "\"{trimmed}\" isn't a position. Use bytes, like 0x130EB0000 or 4G."
+        ))
+    })
+}
+
 /// A cluster size as a number of 512 byte sectors.
 pub fn cluster_sectors(text: &str) -> Result<u32, CliError> {
     let bytes = parse(text)?;
@@ -60,6 +82,19 @@ mod tests {
         assert_eq!(parse("512 KB").unwrap(), 512 << 10);
         assert_eq!(parse("1000").unwrap(), 1000);
         assert_eq!(parse("10B").unwrap(), 10);
+    }
+
+    #[test]
+    fn positions_can_be_hex_zero_or_have_a_unit() {
+        assert_eq!(parse_position("0x130EB0000").unwrap(), 0x1_30EB_0000);
+        assert_eq!(parse_position("0X80000").unwrap(), 0x80000);
+        assert_eq!(parse_position("0").unwrap(), 0);
+        assert_eq!(parse_position("4G").unwrap(), 4 << 30);
+        assert_eq!(parse_position("512K").unwrap(), 512 << 10);
+        assert_eq!(parse_position("5100273664").unwrap(), 5_100_273_664);
+        for bad in ["", "0x", "0xZZ", "-1", "abc"] {
+            assert!(parse_position(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

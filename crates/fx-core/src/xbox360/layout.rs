@@ -23,6 +23,28 @@ pub const SYSTEM_EXT_ID: &str = "sysext";
 pub const SYSTEM_EXT2_ID: &str = "sysext2";
 pub const COMPAT_ID: &str = "compat";
 pub const CONTENT_ID: &str = "content";
+/// only a devkit drive has this one
+pub const DASHBOARD_ID: &str = "dashboard";
+
+/// A memory unit starts with a small system partition, and its data partition begins right
+/// where that one ends.
+pub const MEMORY_UNIT_DATA_OFFSET: u64 = 0x7F_F000;
+
+/// Where the partitions are in the drive that the files of a USB stick make, which is read from
+/// what `fatx` does. The system cache is the one that isn't certain: `fatx` gives it a size that
+/// goes over the partitions after it, so it is taken here to end where the next one starts.
+pub const USB_SYSTEM_CACHE_OFFSET: u64 = 0x0800_0400;
+pub const USB_SYSTEM_EXT_OFFSET: u64 = 0x0811_5200;
+pub const USB_SYSTEM_EXT2_OFFSET: u64 = 0x1200_0400;
+pub const USB_CONTENT_OFFSET: u64 = 0x2000_0000;
+
+/// What a devkit drive's header starts with when it was written by `fatx`'s `mkfs.fatx`.
+pub const DEVKIT_HEADER_ID: u32 = 0x0002_0000;
+
+/// The header of a devkit drive is these many bytes at the very start: an id, one word nobody
+/// uses, then where the data partition and the dashboard partition are, in sectors of 512 bytes
+/// and big endian.
+const DEVKIT_HEADER_LENGTH: usize = 24;
 
 /// the game cache region as the public docs list it also covers the two sysext partitions,
 /// so the part that's really cache stops where SysExt starts
@@ -145,12 +167,142 @@ pub fn partitions(visible_length: u64) -> Vec<PartitionSpec> {
     ]
 }
 
+/// The two partitions of a memory unit: the system one first, then the data one, which runs to
+/// the end of the unit. The data one is the same `content` a hard drive has, at another place.
+pub fn memory_unit_partitions(length: u64) -> Vec<PartitionSpec> {
+    let length = length / 512 * 512;
+    vec![
+        PartitionSpec {
+            id: SYSTEM_CACHE_ID,
+            name: "System Cache",
+            offset: 0,
+            length: MEMORY_UNIT_DATA_OFFSET,
+            file_system: PartitionFileSystem::Fatx,
+            description: "System cache of a memory unit.",
+        },
+        PartitionSpec {
+            id: CONTENT_ID,
+            name: "Content",
+            offset: MEMORY_UNIT_DATA_OFFSET,
+            length: length.saturating_sub(MEMORY_UNIT_DATA_OFFSET),
+            file_system: PartitionFileSystem::Fatx,
+            description: "Saves and profiles on a memory unit.",
+        },
+    ]
+}
+
+/// The partitions of the drive that a USB stick's files make, as far as `length` has room for
+/// them. The content partition goes to the end.
+pub fn usb_partitions(length: u64) -> Vec<PartitionSpec> {
+    let length = length / 512 * 512;
+    let fixed = [
+        (
+            SYSTEM_CACHE_ID,
+            "System Cache",
+            USB_SYSTEM_CACHE_OFFSET,
+            USB_SYSTEM_EXT_OFFSET - USB_SYSTEM_CACHE_OFFSET,
+            "System cache on a USB drive.",
+        ),
+        (
+            SYSTEM_EXT_ID,
+            "System Extended",
+            USB_SYSTEM_EXT_OFFSET,
+            0x0800_0000,
+            "Kinect and Avatar system files.",
+        ),
+        (
+            SYSTEM_EXT2_ID,
+            "System Extended 2",
+            USB_SYSTEM_EXT2_OFFSET,
+            USB_CONTENT_OFFSET - USB_SYSTEM_EXT2_OFFSET,
+            "Second system extended partition.",
+        ),
+    ];
+    let mut specs: Vec<PartitionSpec> = fixed
+        .into_iter()
+        .filter(|&(_, _, offset, size, _)| offset + size <= length)
+        .map(|(id, name, offset, size, description)| PartitionSpec {
+            id,
+            name,
+            offset,
+            length: size,
+            file_system: PartitionFileSystem::Fatx,
+            description,
+        })
+        .collect();
+    if length > USB_CONTENT_OFFSET {
+        specs.push(PartitionSpec {
+            id: CONTENT_ID,
+            name: "Content",
+            offset: USB_CONTENT_OFFSET,
+            length: length - USB_CONTENT_OFFSET,
+            file_system: PartitionFileSystem::Fatx,
+            description: "Games, DLC, saves, profiles.",
+        });
+    }
+    specs
+}
+
+/// What the first sector of a devkit drive says: its id and the partitions it points at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DevkitHeader {
+    pub id: u32,
+    /// Only the partitions that fit on the device, in the order they sit on it.
+    pub partitions: Vec<PartitionSpec>,
+}
+
+/// Reads a devkit drive's header. This only says what the first sector claims: a header that
+/// makes no sense (nothing fits on the device, or two partitions overlap) gives `None`, and it's
+/// up to the caller to decide whether a header that does make sense is believable.
+pub fn read_devkit_header(device: &dyn BlockDevice) -> Result<Option<DevkitHeader>> {
+    if device.len() < 512 {
+        return Ok(None);
+    }
+    let raw = read_vec(device, 0, DEVKIT_HEADER_LENGTH)?;
+    let word = |at: usize| u32::from_be_bytes([raw[at], raw[at + 1], raw[at + 2], raw[at + 3]]);
+    let sectors = |at: usize| (u64::from(word(at)) * 512, u64::from(word(at + 4)) * 512);
+
+    let mut partitions = Vec::new();
+    for (id, name, description, (offset, length)) in [
+        (CONTENT_ID, "Content", "Games, DLC, saves, profiles.", sectors(8)),
+        (
+            DASHBOARD_ID,
+            "Dashboard",
+            "Dashboard files of a devkit drive.",
+            sectors(16),
+        ),
+    ] {
+        // the header's own sector belongs to no partition, and one that doesn't fit is as good as missing
+        if length == 0 || offset < 512 || offset > device.len() || length > device.len() - offset {
+            continue;
+        }
+        partitions.push(PartitionSpec {
+            id,
+            name,
+            offset,
+            length,
+            file_system: PartitionFileSystem::Fatx,
+            description,
+        });
+    }
+    partitions.sort_by_key(|p| p.offset);
+    if partitions.is_empty() || partitions.windows(2).any(|pair| pair[0].end() > pair[1].offset) {
+        return Ok(None);
+    }
+    Ok(Some(DevkitHeader {
+        id: word(0),
+        partitions,
+    }))
+}
+
 pub fn find(id_or_alias: &str, visible_length: u64) -> Option<PartitionSpec> {
     let id = normalize(id_or_alias);
     partitions(visible_length).into_iter().find(|p| p.id == id)
 }
 
-/// Turns the ways people spell a partition into its id.
+/// Turns the ways people spell a partition into its id. The short names are the ones `fatx`
+/// uses (`x2` is content, `x1` compat, `se1` and `se2` the system extended ones, `sc` and `gc`
+/// the caches and `xdv` the dashboard of a devkit drive).
 pub fn normalize(id_or_alias: &str) -> String {
     let s: String = id_or_alias
         .trim()
@@ -159,14 +311,20 @@ pub fn normalize(id_or_alias: &str) -> String {
         .filter(|c| !matches!(c, ' ' | '-' | '_'))
         .collect();
     match s.as_str() {
-        "content" | "data" | "hdd1" | "partition3" => CONTENT_ID.into(),
-        "compat" | "compatibility" | "xbox1" | "backcompat" | "backwardscompatibility" | "hddx" | "partition2" => {
-            COMPAT_ID.into()
-        }
-        "sysext" | "systemextended" => SYSTEM_EXT_ID.into(),
-        "sysext2" | "systemextended2" => SYSTEM_EXT2_ID.into(),
-        "syscache" | "systemcache" | "cache0" => SYSTEM_CACHE_ID.into(),
-        "gamecache" | "cache1" => GAME_CACHE_ID.into(),
+        "content" | "data" | "hdd1" | "partition3" | "x2" => CONTENT_ID.into(),
+        "compat"
+        | "compatibility"
+        | "xbox1"
+        | "backcompat"
+        | "backwardscompatibility"
+        | "hddx"
+        | "partition2"
+        | "x1" => COMPAT_ID.into(),
+        "sysext" | "systemextended" | "se1" => SYSTEM_EXT_ID.into(),
+        "sysext2" | "systemextended2" | "se2" => SYSTEM_EXT2_ID.into(),
+        "syscache" | "systemcache" | "cache0" | "sc" => SYSTEM_CACHE_ID.into(),
+        "gamecache" | "cache1" | "gc" => GAME_CACHE_ID.into(),
+        "dashboard" | "xboxdashboard" | "xdv" => DASHBOARD_ID.into(),
         _ => s,
     }
 }

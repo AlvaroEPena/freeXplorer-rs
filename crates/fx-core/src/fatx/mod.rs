@@ -9,9 +9,13 @@ mod format;
 pub mod geometry;
 pub mod name;
 mod node;
+mod repair;
 pub mod time;
+mod undelete;
 mod volume;
 
+#[cfg(test)]
+mod damaged;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +23,8 @@ pub use check::{FsckIssue, FsckReport, Severity};
 pub use format::{FormatOptions, format};
 pub use geometry::Geometry;
 pub use node::{Attributes, NodeId, NodeInfo};
+pub use repair::{LOST_FOUND, Proposal, ProposalKind, Repairs, Rescued, TakenOut};
+pub use undelete::{Deleted, DeletedEntry, FindOptions, Recoverability};
 pub use volume::{FatxVolume, MAX_ENTRIES_PER_DIRECTORY, MAX_FILE_SIZE};
 
 /// XTAF is the 360 flavor (big endian). The original Xbox wrote FATX, little endian.

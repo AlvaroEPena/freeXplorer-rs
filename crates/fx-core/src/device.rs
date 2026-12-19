@@ -21,12 +21,45 @@ pub trait BlockDevice: Send + Sync {
     fn write_at(&self, offset: u64, data: &[u8]) -> io::Result<()>;
     fn flush(&self) -> io::Result<()>;
 
+    /// Asks the operating system to forget what it remembers of this device, so that what is read
+    /// next comes from the drive itself and not from memory. Call `flush` first: only data that
+    /// has reached the drive can be forgotten. `Ok(true)` means the system was asked, `Ok(false)`
+    /// that it can't be done here, in which case a read back may still be answered from memory.
+    fn drop_cache(&self) -> io::Result<bool> {
+        Ok(false)
+    }
+
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
 
 pub type Device = Arc<dyn BlockDevice>;
+
+/// Asks the system to forget the cached contents of a file or raw disk. The data must already be
+/// on the drive (fsync first), only clean pages can be dropped. Linux only for now, other systems
+/// answer `Ok(false)`.
+#[cfg(target_os = "linux")]
+pub fn drop_file_cache(file: &File) -> io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    let fd = file.as_raw_fd();
+    // BLKFLSBUF: for a block device this also drops the buffers it keeps. It needs privileges and
+    // means nothing for a plain file, so a refusal is no reason to stop.
+    // SAFETY: plain ioctl on a file descriptor that stays open for the whole call
+    unsafe { libc::ioctl(fd, 0x1261 as _, 0) };
+    // SAFETY: plain call on a file descriptor that stays open for the whole call
+    let rc = unsafe { libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_DONTNEED) };
+    if rc == 0 {
+        Ok(true)
+    } else {
+        Err(io::Error::from_raw_os_error(rc))
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn drop_file_cache(_file: &File) -> io::Result<bool> {
+    Ok(false)
+}
 
 pub fn read_vec(device: &dyn BlockDevice, offset: u64, count: usize) -> io::Result<Vec<u8>> {
     let mut data = vec![0u8; count];
@@ -136,6 +169,11 @@ impl BlockDevice for MemoryDevice {
     fn flush(&self) -> io::Result<()> {
         Ok(())
     }
+
+    fn drop_cache(&self) -> io::Result<bool> {
+        // nothing sits between a read and what was written
+        Ok(true)
+    }
 }
 
 // ---- image files ----
@@ -188,23 +226,23 @@ impl FileDevice {
 }
 
 /// Windows turns a canonical path into \\?\C:\..., which nobody wants to read.
-fn display_path(path: &Path) -> String {
+pub(crate) fn display_path(path: &Path) -> String {
     let text = path.display().to_string();
     text.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(text)
 }
 
 #[cfg(windows)]
-fn share_mode(options: &mut OpenOptions, writable: bool) {
+pub(crate) fn share_mode(options: &mut OpenOptions, writable: bool) {
     use std::os::windows::fs::OpenOptionsExt;
     // others may read an image that's being written, and may do anything to one that's only read
     options.share_mode(if writable { 1 } else { 3 });
 }
 
 #[cfg(not(windows))]
-fn share_mode(_options: &mut OpenOptions, _writable: bool) {}
+pub(crate) fn share_mode(_options: &mut OpenOptions, _writable: bool) {}
 
 #[cfg(windows)]
-fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
+pub(crate) fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result<()> {
     use std::os::windows::fs::FileExt;
     while !buf.is_empty() {
         let n = file.seek_read(buf, offset)?;
@@ -221,7 +259,7 @@ fn read_exact_at(file: &File, mut buf: &mut [u8], mut offset: u64) -> io::Result
 }
 
 #[cfg(windows)]
-fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> io::Result<()> {
+pub(crate) fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> io::Result<()> {
     use std::os::windows::fs::FileExt;
     while !data.is_empty() {
         let n = file.seek_write(data, offset)?;
@@ -238,12 +276,12 @@ fn write_all_at(file: &File, mut data: &[u8], mut offset: u64) -> io::Result<()>
 }
 
 #[cfg(unix)]
-fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
+pub(crate) fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
     std::os::unix::fs::FileExt::read_exact_at(file, buf, offset)
 }
 
 #[cfg(unix)]
-fn write_all_at(file: &File, data: &[u8], offset: u64) -> io::Result<()> {
+pub(crate) fn write_all_at(file: &File, data: &[u8], offset: u64) -> io::Result<()> {
     std::os::unix::fs::FileExt::write_all_at(file, data, offset)
 }
 
@@ -278,6 +316,13 @@ impl BlockDevice for FileDevice {
 
     fn flush(&self) -> io::Result<()> {
         if self.writable { self.file.sync_data() } else { Ok(()) }
+    }
+
+    fn drop_cache(&self) -> io::Result<bool> {
+        if self.writable {
+            self.file.sync_data()?;
+        }
+        drop_file_cache(&self.file)
     }
 }
 
@@ -349,6 +394,10 @@ impl BlockDevice for SliceDevice {
     fn flush(&self) -> io::Result<()> {
         self.inner.flush()
     }
+
+    fn drop_cache(&self) -> io::Result<bool> {
+        self.inner.drop_cache()
+    }
 }
 
 // ---- whole sectors only ----
@@ -366,6 +415,11 @@ pub trait SectorIo: Send + Sync {
     fn read_sectors(&self, offset: u64, buf: &mut [u8]) -> io::Result<()>;
     fn write_sectors(&self, offset: u64, data: &[u8]) -> io::Result<()>;
     fn flush(&self) -> io::Result<()>;
+
+    /// See `BlockDevice::drop_cache`.
+    fn drop_cache(&self) -> io::Result<bool> {
+        Ok(false)
+    }
 }
 
 /// Lets the rest of the code touch any byte range on something that only does whole
@@ -489,11 +543,32 @@ impl<T: SectorIo> BlockDevice for SectorAligned<T> {
     fn flush(&self) -> io::Result<()> {
         self.io.flush()
     }
+
+    fn drop_cache(&self) -> io::Result<bool> {
+        self.io.drop_cache()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drop_cache_keeps_what_was_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let device = FileDevice::create_image(dir.path().join("a.img"), 4 << 20, false).unwrap();
+        device.write_at(1000, b"hello").unwrap();
+        // Linux can be asked, the other systems say they can't
+        assert_eq!(device.drop_cache().unwrap(), cfg!(target_os = "linux"));
+        let mut back = [0u8; 5];
+        device.read_at(1000, &mut back).unwrap();
+        assert_eq!(&back, b"hello");
+
+        // a window over it asks the same thing of the file, memory has nothing to forget
+        let slice = SliceDevice::new(Arc::new(device), 0, 1 << 20, false).unwrap();
+        assert_eq!(slice.drop_cache().unwrap(), cfg!(target_os = "linux"));
+        assert!(MemoryDevice::new(1 << 20).drop_cache().unwrap());
+    }
 
     #[test]
     fn memory_device_reads_zeros_until_written() {

@@ -15,10 +15,11 @@ use crate::args::Args;
 use crate::target::Target;
 use crate::{CliError, Context, Outcome, say};
 
-// backup <disk:N | image> <file> [--no-verify] [--no-sparse]
+// backup <disk:N | image> <file> [--no-verify] [--no-sparse] [--tolerate-read-errors [--max-unreadable SIZE]]
 pub fn backup(args: &[String], ctx: &mut Context) -> Outcome {
-    let a = Args::parse(args, &[])?;
-    a.reject_unknown(&["no-verify", "no-sparse"])?;
+    let a = Args::parse(args, &["max-unreadable"])?;
+    a.reject_unknown(&["no-verify", "no-sparse", "tolerate-read-errors", "max-unreadable"])?;
+    let max_unreadable_run = max_unreadable(&a)?;
     let spec = a.require(0, "drive to back up (disk:N or an image file)")?;
     let file = Path::new(a.require(1, "file to save the backup in")?);
 
@@ -39,6 +40,8 @@ pub fn backup(args: &[String], ctx: &mut Context) -> Outcome {
     let options = BackupOptions {
         verify: !a.has("no-verify"),
         sparse: !a.has("no-sparse"),
+        tolerate_read_errors: a.has("tolerate-read-errors"),
+        max_unreadable_run,
     };
     let _awake = KeepAwake::new("Backing up a drive");
     let cancel = ctx.cancel.clone();
@@ -59,6 +62,22 @@ pub fn backup(args: &[String], ctx: &mut Context) -> Outcome {
                 if result.verified { ", read back and checked" } else { "" }
             );
             say!(ctx, "SHA-256 {}", result.sha256);
+            if result.verified && !result.read_back_uncached {
+                say!(ctx, "{CACHE_NOTE}");
+            }
+            if result.unreadable_ranges > 0 {
+                say!(
+                    ctx,
+                    "WARNING: incomplete backup. {} unreadable range(s), {} replaced with zeroes. Report: {}",
+                    result.unreadable_ranges,
+                    size::format(result.unreadable_bytes),
+                    fx_core::backup::bad_sectors_path(&result.path).display()
+                );
+                say!(
+                    ctx,
+                    "Do not restore this image unless you accept the missing data. Restore refuses it by default."
+                );
+            }
             Ok(0)
         }
         Err(Error::Cancelled) => {
@@ -72,7 +91,14 @@ pub fn backup(args: &[String], ctx: &mut Context) -> Outcome {
 // restore <file> <disk:N | image> [--keep-header] [--no-verify] [--confirm "disk 4"] [--yes] [--allow-pc-disk]
 pub fn restore(args: &[String], ctx: &mut Context) -> Outcome {
     let a = Args::parse(args, &["confirm"])?;
-    a.reject_unknown(&["no-verify", "yes", "confirm", "allow-pc-disk", "keep-header"])?;
+    a.reject_unknown(&[
+        "no-verify",
+        "yes",
+        "confirm",
+        "allow-pc-disk",
+        "keep-header",
+        "allow-incomplete",
+    ])?;
     let file = Path::new(a.require(0, "backup file")?);
     let spec = a.require(1, "drive to restore to (disk:N or an image file)")?;
     if !file.is_file() {
@@ -101,6 +127,12 @@ pub fn restore(args: &[String], ctx: &mut Context) -> Outcome {
             return Err(err);
         }
     };
+
+    if target.usb {
+        return Err(CliError::Failed(
+            "a backup can't be restored onto the files of a USB drive. Restore it to a disk or an image file.".into(),
+        ));
+    }
 
     let started = Arc::new(AtomicBool::new(false));
     let outcome = restore_into(&a, ctx, &target, file, length, fresh, keep, &started);
@@ -191,6 +223,7 @@ fn restore_into(
     let options = RestoreOptions {
         verify: !a.has("no-verify"),
         skip_first_bytes: if keep { security::HEADER_LENGTH } else { 0 },
+        allow_incomplete: a.has("allow-incomplete"),
         writing_started: Some(Box::new(move || flag.store(true, Ordering::Relaxed))),
     };
     let _awake = KeepAwake::new("Restoring a drive");
@@ -209,11 +242,20 @@ fn restore_into(
         size::format(result.length - result.skipped),
         if result.verified { ", read back and checked" } else { "" }
     );
+    if result.verified && !result.read_back_uncached {
+        say!(ctx, "{CACHE_NOTE}");
+    }
     if result.skipped > 0 {
         say!(
             ctx,
             "The first {} of the drive, with its own security sector, was left as it was.",
             size::format(result.skipped)
+        );
+    }
+    if fx_core::backup::is_incomplete_backup(file) {
+        say!(
+            ctx,
+            "WARNING: this backup was marked incomplete and restored only because --allow-incomplete was specified. Some source ranges contain zero-filled data."
         );
     }
     if !result.checksum_file_used {
@@ -223,4 +265,25 @@ fn restore_into(
         );
     }
     Ok(0)
+}
+
+/// Said when a check couldn't be made to read from the drive itself.
+const CACHE_NOTE: &str = "This system can't be told to forget what it remembers of the drive, so the read back may have come from memory and not from the drive itself.";
+
+/// `--max-unreadable SIZE`: how much in a row may be unreadable before a tolerant copy gives up.
+/// It only means something together with `--tolerate-read-errors`, so that is required.
+pub(crate) fn max_unreadable(a: &Args) -> Result<u64, CliError> {
+    let Some(text) = a.get("max-unreadable") else {
+        return Ok(fx_core::backup::MAX_UNREADABLE_RUN);
+    };
+    if !a.has("tolerate-read-errors") {
+        return Err(CliError::Usage(
+            "--max-unreadable only means something with --tolerate-read-errors".into(),
+        ));
+    }
+    let size = crate::parse_size(text)?;
+    if size < 512 {
+        return Err(CliError::Usage("--max-unreadable has to be at least 512 bytes".into()));
+    }
+    Ok(size)
 }

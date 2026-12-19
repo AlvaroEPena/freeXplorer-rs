@@ -1,0 +1,10 @@
+{
+  "dark": true,
+  "try_out": false,
+  "changes_file": "C:\\tmp\\changes.fxdiff",
+  "cut_names": true,
+  "mount_point": "/mnt/xbox",
+  "owner": "me",
+  "group": "users",
+  "mask": "022"
+}

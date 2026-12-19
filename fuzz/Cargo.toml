@@ -1,0 +1,52 @@
+[package]
+name = "freexplorer-rs-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[lib]
+name = "fx_fuzz"
+path = "src/lib.rs"
+
+[dependencies]
+libfuzzer-sys = "0.4"
+fx_core = { path = "../crates/fx-core" }
+
+# not part of the workspace of the program: it is built by cargo-fuzz, with its own flags
+[workspace]
+
+[[bin]]
+name = "partition_scan"
+path = "fuzz_targets/partition_scan.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "volume_open"
+path = "fuzz_targets/volume_open.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fxdiff_reader"
+path = "fuzz_targets/fxdiff_reader.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "preferences"
+path = "fuzz_targets/preferences.rs"
+test = false
+doc = false
+bench = false
+
+# not a fuzz target, so that it isn't built with them: `cargo run --example make_seeds`
+[[example]]
+name = "make_seeds"
+path = "examples/make_seeds.rs"

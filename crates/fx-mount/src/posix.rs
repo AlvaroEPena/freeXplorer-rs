@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use fuser::{BackgroundSession, Config, MountOption, SessionACL};
 use fx_core::fatx::FatxVolume;
 
-use crate::MountError;
-use crate::fuse::FatxFuse;
+use crate::fuse::{DEFAULT_MASK, FatxFuse};
+use crate::{MountError, MountOptions};
 
 #[cfg(target_os = "macos")]
 pub const DRIVER_NAME: &str = "macFUSE";
@@ -72,6 +72,12 @@ impl Mounted {
         self.read_only
     }
 
+    /// True once the kernel has let go of the mount, which happens when someone unmounts it
+    /// from outside.
+    pub fn finished(&self) -> bool {
+        self.session.as_ref().is_none_or(|s| s.guard.is_finished())
+    }
+
     pub fn unmount(mut self) -> Result<(), MountError> {
         self.shut_down()
     }
@@ -80,9 +86,15 @@ impl Mounted {
         let Some(session) = self.session.take() else {
             return Ok(());
         };
-        let unmounted = session
-            .umount_and_join()
-            .map_err(|e| MountError(format!("couldn't unmount {}: {e}", self.point.display())));
+        let unmounted = if session.guard.is_finished() {
+            // unmounted from outside already, there is nothing left to take away
+            let _ = session.join();
+            Ok(())
+        } else {
+            session
+                .umount_and_join()
+                .map_err(|e| MountError(format!("couldn't unmount {}: {e}", self.point.display())))
+        };
         if self.made {
             // only goes if it's empty, which it is once nothing is mounted on it
             let _ = std::fs::remove_dir(&self.point);
@@ -104,7 +116,7 @@ impl Drop for Mounted {
     }
 }
 
-fn home_of_user() -> Option<PathBuf> {
+pub(crate) fn home_of_user() -> Option<PathBuf> {
     // under sudo the folder belongs to the person who ran it, not to root
     if let Some(user) = std::env::var_os("SUDO_USER").filter(|u| u != "root") {
         let base = if cfg!(target_os = "macos") { "/Users" } else { "/home" };
@@ -160,7 +172,49 @@ fn default_folder(label: &str) -> Result<PathBuf, MountError> {
     )))
 }
 
-pub fn mount(volume: FatxVolume, label: &str, point: Option<&str>) -> Result<Mounted, MountError> {
+/// What the `-o` style options mean: the ones fuser has a name for, who may use the mount, and
+/// anything else passed on untouched.
+pub(crate) fn parse_fuse_options(texts: &[String]) -> Result<(Vec<MountOption>, Option<SessionACL>), MountError> {
+    let mut options = Vec::new();
+    let mut acl = None;
+    for text in texts.iter().flat_map(|t| t.split(',')) {
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match text {
+            "allow_other" => acl = Some(SessionACL::All),
+            "allow_root" => acl = Some(SessionACL::RootAndOwner),
+            // whether it can be written is decided by how the volume was opened
+            "ro" | "rw" => {}
+            "default_permissions" => options.push(MountOption::DefaultPermissions),
+            "auto_unmount" => options.push(MountOption::AutoUnmount),
+            "dev" => options.push(MountOption::Dev),
+            "nodev" => options.push(MountOption::NoDev),
+            "suid" => options.push(MountOption::Suid),
+            "nosuid" => options.push(MountOption::NoSuid),
+            "exec" => options.push(MountOption::Exec),
+            "noexec" => options.push(MountOption::NoExec),
+            "atime" => options.push(MountOption::Atime),
+            "noatime" => options.push(MountOption::NoAtime),
+            "dirsync" => options.push(MountOption::DirSync),
+            "sync" => options.push(MountOption::Sync),
+            "async" => options.push(MountOption::Async),
+            other if other.contains(['\n', '\0']) => {
+                return Err(MountError(format!("\"{other}\" isn't a mount option")));
+            }
+            other => options.push(MountOption::CUSTOM(other.to_string())),
+        }
+    }
+    Ok((options, acl))
+}
+
+pub fn mount_with(
+    volume: FatxVolume,
+    label: &str,
+    point: Option<&str>,
+    extra: &MountOptions,
+) -> Result<Mounted, MountError> {
     if !driver_installed() {
         return Err(MountError(format!(
             "{DRIVER_NAME} isn't installed, and mounting needs it. See {DRIVER_PAGE}."
@@ -194,27 +248,41 @@ pub fn mount(volume: FatxVolume, label: &str, point: Option<&str>) -> Result<Mou
     }
 
     // SAFETY: no arguments
-    let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    let (running_uid, running_gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    let (fuse_options, acl) = parse_fuse_options(&extra.fuse_options)?;
     let volume = Arc::new(Mutex::new(volume));
-    let filesystem = FatxFuse::new(Arc::clone(&volume), uid, gid);
+    let filesystem = FatxFuse::new(
+        Arc::clone(&volume),
+        extra.uid.unwrap_or(running_uid),
+        extra.gid.unwrap_or(running_gid),
+        extra.mask.unwrap_or(DEFAULT_MASK),
+    );
 
     let mut options = vec![
         MountOption::FSName("freeXplorer-rs".into()),
         MountOption::Subtype("fatx".into()),
     ];
     options.push(if read_only { MountOption::RO } else { MountOption::RW });
+    options.extend(fuse_options);
     let mut config = Config::default();
     config.mount_options = options;
     // root's mount has to be usable by the person who started it, who isn't root
-    if uid == 0 {
+    if running_uid == 0 {
         config.acl = SessionACL::All;
+    }
+    if let Some(acl) = acl {
+        config.acl = acl;
     }
 
     let session = fuser::spawn_mount(filesystem, &folder, &config).map_err(|e| {
         if !existed {
             let _ = std::fs::remove_dir(&folder);
         }
-        MountError(format!("Couldn't mount on {}: {e}", folder.display()))
+        // "permission denied" says little, and often it is /dev/fuse being closed to this user
+        match crate::mountpoint::fuse_access_problem() {
+            Some(why) => MountError(why),
+            None => MountError(format!("Couldn't mount on {}: {e}", folder.display())),
+        }
     })?;
     Ok(Mounted {
         session: Some(session),
@@ -235,6 +303,27 @@ fn sudo_owner() -> Option<(libc::uid_t, libc::gid_t)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn texts(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn fuse_options_are_split_and_understood() {
+        let (options, acl) = parse_fuse_options(&texts(&["allow_other,noexec", "default_permissions"])).unwrap();
+        assert!(matches!(acl, Some(SessionACL::All)));
+        assert_eq!(options, [MountOption::NoExec, MountOption::DefaultPermissions]);
+
+        let (options, acl) = parse_fuse_options(&texts(&["allow_root", "max_read=65536", " , "])).unwrap();
+        assert!(matches!(acl, Some(SessionACL::RootAndOwner)));
+        assert_eq!(options, [MountOption::CUSTOM("max_read=65536".into())]);
+    }
+
+    #[test]
+    fn ro_and_rw_are_left_to_how_the_volume_was_opened() {
+        let (options, acl) = parse_fuse_options(&texts(&["ro", "rw"])).unwrap();
+        assert!(options.is_empty() && acl.is_none());
+    }
 
     #[test]
     fn folder_names_are_kept_plain() {

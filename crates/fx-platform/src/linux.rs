@@ -29,22 +29,17 @@ pub fn list_disks() -> Vec<DiskInfo> {
     sysfs::list(&Roots::real())
 }
 
-pub fn open_disk(disk: &DiskInfo, writable: bool) -> io::Result<Device> {
-    // The disk could have been swapped since the list was made. A USB adapter keeps its name whichever
-    // drive is inside it, so the size is what tells the drives apart.
+pub fn open_disk(disk: &DiskInfo, writable: bool, allow_pc_disk: bool) -> io::Result<Device> {
+    // The disk could have been swapped since the list was made. Refresh the full available
+    // identity/geometry before opening; the kernel's exclusive flag adds another guard for writes.
     let now = list_disks().into_iter().find(|d| d.id == disk.id).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("Disk {} isn't connected any more.", disk.id),
         )
     })?;
-    if now.length != disk.length || now.sector_size != disk.sector_size {
-        return Err(io::Error::other(format!(
-            "Disk {} is a different drive now. It was {} bytes when the list was loaded and it is {} bytes now.",
-            disk.id, disk.length, now.length
-        )));
-    }
-    open_raw(
+    crate::validate_open(disk, &now, writable, allow_pc_disk)?;
+    let opened = open_raw(
         &now.path,
         &format!("disk {}", now.id),
         now.length,
@@ -56,7 +51,15 @@ pub fn open_disk(disk: &DiskInfo, writable: bool) -> io::Result<Device> {
                 options.custom_flags(libc::O_EXCL);
             }
         },
-    )
+    )?;
+    if writable {
+        let after_open = list_disks()
+            .into_iter()
+            .find(|d| d.id == disk.id)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the disk disappeared while opening it"))?;
+        crate::validate_open(disk, &after_open, true, allow_pc_disk)?;
+    }
+    Ok(opened)
 }
 
 pub fn is_elevated() -> bool {

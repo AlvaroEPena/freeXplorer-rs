@@ -1,0 +1,70 @@
+.TH FREEXPLORER-RS-GUI 1 "" "freeXplorer-rs" "Órdenes de usuario"
+.SH NOMBRE
+freexplorer-rs-gui \- ventana para leer, escribir, montar, comprobar, hacer copias de seguridad y formatear discos FATX de Xbox 360
+.SH SINOPSIS
+.B freexplorer-rs-gui
+.RI [ archivo-de-copia " ...] [" \-\-no\-elevate ]
+.SH DESCRIPCIÓN
+La ventana hace lo que
+.BR freexplorer-rs (1)
+hace, con el mismo código, así que las dos siempre coinciden. A la izquierda están los discos y a la derecha las particiones del
+seleccionado. Elige una partición y pulsa un botón.
+.PP
+Abrir un disco real necesita permisos de administrador. En Windows la ventana los pide una vez al arrancar (\fB\-\-no\-elevate\fR lo
+evita). En Linux y macOS arráncala con sudo, o en Linux da acceso a tu usuario al disco con una regla de udev (mira
+\fBpackaging/70\-freexplorer\-rs.rules\fR). Los archivos que se pongan en la línea de comandos se abren como los cargados con
+\fBLoad backup...\fR. El disco desde el que arranca el ordenador, y cualquier disco con letras de unidad o sistemas de archivos
+montados, no se pueden escribir desde la ventana. Los textos de la ventana están en inglés.
+.SH BOTONES
+.TP
+.B Load backup...
+Añade un archivo de copia de seguridad o cualquier archivo de imagen a la lista de discos, para mirar dentro.
+.TP
+.B Load USB drive...
+Añade una memoria USB que preparó una consola: elige la carpeta donde está montada, la que tiene dentro la carpeta \fBXbox360\fR.
+.TP
+.B Create backup...
+Guarda el disco seleccionado entero en un archivo, con un archivo \fB.sha256\fR al lado (\fBbackup\fR). Una casilla lo relee después
+para comprobarlo, y otra sigue adelante pasando por partes del disco que no se pueden leer: se guardan como ceros, se listan en un
+informe \fB.bad-sectors.txt\fR y la copia se marca como incompleta.
+.TP
+.B Restore backup...
+Escribe una copia de seguridad en otro disco para dejarlo como un clon exacto (\fBrestore\fR). Borra el destino, así que antes
+hay que escribir su nombre. Una copia incompleta necesita que se marque \fBRestore it anyway\fR.
+.TP
+.B Refresh
+Vuelve a buscar discos.
+.TP
+.B Mount, Unmount, Open folder
+Muestran la partición seleccionada como una unidad (Windows) o una carpeta (Linux, macOS), dejan de mostrarla y la abren en el
+explorador de archivos (\fBmount\fR). Desmonta antes de desconectar el disco. Los montajes son de solo lectura salvo que se marque
+\fBAllow writing when mounting\fR, que nunca se recuerda.
+.TP
+.B Mount options...
+Dónde montar, el modo de prueba, acortar nombres de más de 42 caracteres, y a quién pertenecen los archivos con una máscara de
+permisos. Lo elegido se recuerda.
+.TP
+.B Try-out changes...
+Aparece mientras el modo de prueba está activado, con las particiones desmontadas: \fBReview changes\fR (\fBdiff list\fR),
+\fBApply to the drive...\fR (\fBdiff apply\fR, tras una copia de seguridad verificada) y \fBDiscard changes...\fR (\fBdiff discard\fR).
+.TP
+.B Check
+Busca daños en la partición seleccionada (\fBfsck\fR sin \fB\-\-fix\fR).
+.TP
+.B Label...
+Muestra o cambia la etiqueta del volumen, 15 caracteres como máximo (\fBlabel\fR). La partición tiene que estar desmontada.
+.TP
+.B Format...
+Borra las particiones marcadas, o solo la partición de compatibilidad con Xbox 1 (\fBformat\fR). Antes hay que escribir el nombre
+del disco. No sirve para memorias USB.
+.PP
+Reparar un volumen (\fBfsck \-\-fix\fR), buscar archivos borrados (\fBrecover\fR) y las órdenes de archivos (\fBget\fR, \fBput\fR) solo
+están en el programa de línea de comandos.
+.SH ARCHIVOS
+.TP
+.I settings.json
+En una carpeta llamada \fBfreeXplorer\-rs\fR dentro de \fB%APPDATA%\fR (Windows), \fB~/Library/Application Support\fR (macOS) o
+\fB$XDG_CONFIG_HOME\fR, o \fB~/.config\fR (Linux). Guarda el modo oscuro y las opciones de montaje.
+.SH VÉASE TAMBIÉN
+.BR freexplorer-rs (1),
+.BR fusermount3 (1)

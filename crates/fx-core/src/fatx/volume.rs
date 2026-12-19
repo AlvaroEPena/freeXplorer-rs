@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::Flavor;
@@ -32,6 +33,8 @@ pub struct FatxVolume {
     pub(super) free_clusters: u64,
     pub(super) free_known: bool,
     pub(super) root: NodeId,
+    /// cut names longer than 42 characters instead of refusing them, see `name::shorten`
+    pub(super) shorten_names: bool,
 }
 
 impl FatxVolume {
@@ -98,7 +101,28 @@ impl FatxVolume {
             hint: 1,
             free_known: false,
             root: NodeId(0),
+            shorten_names: false,
         })
+    }
+
+    /// When on, a name longer than 42 characters is cut down to a short one (see
+    /// `name::shorten`) everywhere a name is looked up, created or renamed, so the long name
+    /// keeps working for as long as it's used with this on.
+    pub fn set_shorten_names(&mut self, on: bool) {
+        self.shorten_names = on;
+    }
+
+    pub fn shortens_names(&self) -> bool {
+        self.shorten_names
+    }
+
+    /// The name as this volume will use it: unchanged, unless cutting long names is on.
+    pub fn adjusted_name<'a>(&self, name: &'a str) -> Cow<'a, str> {
+        if self.shorten_names {
+            super::name::shorten(name)
+        } else {
+            Cow::Borrowed(name)
+        }
     }
 
     pub fn flavor(&self) -> Flavor {
@@ -155,6 +179,17 @@ impl FatxVolume {
         self.fat.flush()?;
         self.device.flush()?;
         Ok(())
+    }
+
+    /// The sector size of what the volume is on, which is the least that can be read in one go.
+    pub fn sector_size(&self) -> u32 {
+        self.device.sector_size()
+    }
+
+    /// Asks the system to forget what it has cached of the drive, so the next reads come from
+    /// the drive itself. Flush first. False when this system can't do that.
+    pub fn drop_device_cache(&self) -> Result<bool> {
+        Ok(self.device.drop_cache()?)
     }
 
     /// Writes just this node's directory entry if it has pending changes.
@@ -235,6 +270,19 @@ impl FatxVolume {
             return Err(Error::fatx(
                 ErrorKind::NotFound,
                 format!("{} was deleted", self.nodes[id.0].name),
+            ));
+        }
+        Ok(())
+    }
+
+    /// FATX's read-only attribute is separate from mounting the whole volume read-only.
+    /// Every content-changing operation uses this guard; set_attributes intentionally does not,
+    /// so a caller can remove the read-only bit again.
+    pub(super) fn require_not_read_only(&self, id: NodeId) -> Result<()> {
+        if self.nodes[id.0].attributes.contains(Attributes::READ_ONLY) {
+            return Err(Error::fatx(
+                ErrorKind::ReadOnly,
+                format!("{} is marked read-only", self.path_of(id)),
             ));
         }
         Ok(())

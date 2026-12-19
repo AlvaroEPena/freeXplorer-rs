@@ -11,11 +11,13 @@ pub struct Args {
     pub positional: Vec<String>,
 }
 
-const SHORTCUTS: [(char, &str); 5] = [
+const SHORTCUTS: [(char, &str); 7] = [
     ('l', "long"),
     ('r', "recursive"),
     ('f', "force"),
     ('y', "yes"),
+    ('n', "no"),
+    ('a', "auto"),
     ('w', "write"),
 ];
 
@@ -42,6 +44,15 @@ impl Args {
                 } else {
                     parsed.options.insert(body.to_lowercase(), None);
                 }
+            } else if a == "-o" {
+                // like mount -o: a comma separated list, and it can be given more than once
+                i += 1;
+                let value = args
+                    .get(i)
+                    .ok_or_else(|| CliError::Usage("-o needs a list of options".into()))?;
+                parsed.add_to_list("o", value);
+            } else if let Some(value) = a.strip_prefix("-o").filter(|v| !v.is_empty() && !v.starts_with('-')) {
+                parsed.add_to_list("o", value);
             } else if a.len() > 1 && a.starts_with('-') && !a[1..].starts_with(|c: char| c.is_ascii_digit()) {
                 for c in a[1..].chars() {
                     let (_, name) = SHORTCUTS
@@ -56,6 +67,14 @@ impl Args {
             i += 1;
         }
         Ok(parsed)
+    }
+
+    fn add_to_list(&mut self, name: &str, value: &str) {
+        let joined = match self.options.get(name).and_then(|v| v.as_deref()) {
+            Some(old) => format!("{old},{value}"),
+            None => value.to_string(),
+        };
+        self.options.insert(name.to_string(), Some(joined));
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -123,6 +142,15 @@ mod tests {
         let a = parse(&["--bogus"], &[]);
         let err = a.reject_unknown(&["fix"]).unwrap_err();
         assert_eq!(err.to_string(), "unknown option --bogus for this command");
+    }
+
+    #[test]
+    fn dash_o_takes_a_list_and_can_be_repeated() {
+        let a = parse(&["img", "-o", "allow_other,noexec", "-odefault_permissions", "x"], &[]);
+        assert_eq!(a.positional, ["img", "x"]);
+        assert_eq!(a.get("o"), Some("allow_other,noexec,default_permissions"));
+        let items = vec!["-o".to_string()];
+        assert!(Args::parse(&items, &[]).is_err());
     }
 
     #[test]

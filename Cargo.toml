@@ -5,6 +5,8 @@ members = ["crates/fx-core", "crates/fx-platform", "crates/fx-mount", "crates/fx
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
+# egui 0.37, which the window is built on, asks for this
+rust-version = "1.95"
 license = "GPL-3.0-only"
 authors = ["AlvaroEPena"]
 repository = "https://github.com/AlvaroEPena/freeXplorer-rs"

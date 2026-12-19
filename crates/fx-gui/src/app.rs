@@ -10,8 +10,8 @@ use fx_platform::{DiskInfo, safety};
 
 use crate::jobs::{self, Msg, Reporter};
 use crate::model::{
-    BackupForm, FormatForm, FormatInfo, Loaded, MountState, PartRow, RestoreForm, SourceKind, SourceRow,
-    suggested_backup_name,
+    BackupForm, ChangesForm, FormatForm, FormatInfo, LabelForm, Loaded, MountChoices, MountState, PartRow, RestoreForm,
+    SourceKind, SourceRow, suggested_backup_name,
 };
 use crate::theme::{self, Palette};
 use crate::{settings, ui};
@@ -46,6 +46,9 @@ pub enum Modal {
     Format { form: Box<FormatForm>, key: String },
     Backup { form: Box<BackupForm>, key: String },
     Restore(Box<RestoreForm>),
+    MountOptions(Box<MountChoices>),
+    Label(Box<LabelForm>),
+    Changes(Box<ChangesForm>),
 }
 
 struct Running {
@@ -65,6 +68,8 @@ pub struct App {
     pub selected_part: Option<String>,
     mounts: HashMap<(String, String), fx_mount::Mounted>,
     pub allow_writing: bool,
+    /// What the mount options window set: try-out mode, long names, owner and permissions.
+    pub mount_choices: MountChoices,
 
     job: Option<Running>,
     pub progress: f64,
@@ -88,6 +93,9 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> App {
         let dark = settings::saved_dark().unwrap_or_else(settings::system_prefers_dark);
         theme::apply(&cc.egui_ctx, dark);
+        // what was chosen in the mount options last time, "Allow writing" excepted
+        let mut mount_choices = MountChoices::new();
+        settings::restore_mount(&mut mount_choices);
         let (tx, rx) = mpsc::channel();
         let mut app = App {
             egui: cc.egui_ctx.clone(),
@@ -98,6 +106,7 @@ impl App {
             selected_part: None,
             mounts: HashMap::new(),
             allow_writing: false,
+            mount_choices,
             job: None,
             progress: 0.0,
             status: "Pick a drive on the left, or load a backup.".into(),
@@ -115,6 +124,9 @@ impl App {
             close_when_done: false,
         };
         app.refresh_driver();
+        if let Some(summary) = app.mount_choices.summary() {
+            app.add_log(format!("Mount options from last time: {summary}."));
+        }
         app.refresh();
         // backup files named on the command line are opened like ones loaded from the button
         for arg in std::env::args().skip(1).filter(|a| !a.starts_with("--")) {
@@ -318,6 +330,7 @@ impl App {
                 }
             }
             Msg::OpenRestore(info) => self.modal = Some(Modal::Restore(Box::new(RestoreForm::new(info)))),
+            Msg::OpenLabel(info) => self.modal = Some(Modal::Label(Box::new(LabelForm::new(info)))),
             Msg::DriverInstalled { restart_needed } => {
                 self.driver_installing = false;
                 self.driver_restart = restart_needed;
@@ -494,6 +507,30 @@ impl App {
         self.add_backup_source(&path);
     }
 
+    /// Asks for the folder a USB drive is mounted in, the one that has the Xbox360 folder in it.
+    pub fn load_usb_folder(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Choose the folder the USB drive is mounted in")
+            .pick_folder()
+        else {
+            return;
+        };
+        self.add_usb_source(&path);
+    }
+
+    pub fn add_usb_source(&mut self, path: &std::path::Path) {
+        match SourceRow::from_usb(path) {
+            Ok(row) => {
+                let key = row.key.clone();
+                if !self.sources.iter().any(|s| s.key == key) {
+                    self.sources.push(row);
+                }
+                self.select_source(&key);
+            }
+            Err(err) => self.show_error(&err),
+        }
+    }
+
     pub fn add_backup_source(&mut self, path: &std::path::Path) {
         let row = SourceRow::from_image(path);
         let key = row.key.clone();
@@ -524,7 +561,13 @@ impl App {
             }
         }
 
-        if self.allow_writing {
+        if let Some(problem) = fx_mount::fuse_access_problem().or_else(|| self.mount_choices.problem()) {
+            self.show_error(problem);
+            return;
+        }
+        // in try-out mode nothing reaches the drive, so there is nothing to be careful about
+        let try_out = self.mount_choices.changes_path().is_some();
+        if self.allow_writing && !try_out {
             if let Some(disk) = &source.disk
                 && let Err(why) = safety::check_write(disk, false)
             {
@@ -541,12 +584,181 @@ impl App {
             );
             return;
         }
-        self.start_mount(source, part, false);
+        self.start_mount(source, part, self.allow_writing);
     }
 
     fn start_mount(&mut self, source: SourceRow, part: PartRow, write: bool) {
         let detected = part.detected.clone();
-        self.run(false, None, move |r| jobs::mount_one(r, source, detected, write));
+        let choices = self.mount_choices.clone();
+        self.run(false, None, move |r| {
+            jobs::mount_one(r, source, detected, write, choices)
+        });
+    }
+
+    // ---- the mount options and the label ----
+
+    pub fn open_mount_options(&mut self) {
+        self.modal = Some(Modal::MountOptions(Box::new(self.mount_choices.clone())));
+    }
+
+    pub fn mount_options_accepted(&mut self, choices: &MountChoices) {
+        self.modal = None;
+        if self.mount_choices == *choices {
+            return;
+        }
+        self.mount_choices = choices.clone();
+        settings::save_mount(choices);
+        match choices.summary() {
+            Some(summary) => {
+                self.status = format!("Mount options: {summary}.");
+                self.add_log(format!("Mount options: {summary}."));
+            }
+            None => {
+                self.status = "Mount options are back to the usual.".into();
+                self.add_log("Mount options are back to the usual.");
+            }
+        }
+        if let Some(path) = choices.changes_path() {
+            self.add_log(format!(
+                "Try-out mode: when mounting with \"Allow writing\", every change goes to {} and the drive itself isn't touched.",
+                path.display()
+            ));
+        }
+    }
+
+    // ---- the changes kept in try-out mode ----
+
+    /// Opens what can be done with the changes file: look through it, apply it to the drive, or
+    /// throw it away.
+    pub fn open_changes(&mut self) {
+        let (Some(source), Some(part)) = (self.selected_source().cloned(), self.selected_partition().cloned()) else {
+            self.show_error("Pick a drive and a partition first, the changes are looked at through them.");
+            return;
+        };
+        let Some(file) = self.mount_choices.changes_path() else {
+            self.show_error("Try-out mode is off. Turn it on in Mount options to keep changes in a file.");
+            return;
+        };
+        if !file.is_file() {
+            self.show_error(format!(
+                "{} doesn't exist yet. It is made when something is changed in a drive mounted with try-out mode on and \"Allow writing\" ticked.",
+                file.display()
+            ));
+            return;
+        }
+        if self.mounted_from(&source.key) {
+            self.show_error(
+                "Unmount this drive's partitions first. A changes file that is still being written can't be looked through, applied or deleted.",
+            );
+            return;
+        }
+        self.modal = Some(Modal::Changes(Box::new(ChangesForm::new(
+            &source,
+            &part,
+            file,
+            &documents_dir(),
+        ))));
+    }
+
+    pub fn changes_review(&mut self, form: &ChangesForm) {
+        let form = form.clone();
+        self.run(
+            true,
+            Some("Stop looking through the changes?\n\nNothing is changed on the drive either way."),
+            move |r| jobs::review_changes(r, form),
+        );
+    }
+
+    pub fn changes_apply(&mut self, form: &ChangesForm) {
+        // the window already refuses these, this is the last look before anything is written
+        if let Some(disk) = &form.disk
+            && let Err(why) = safety::check_write(disk, false)
+        {
+            self.show_error(why);
+            return;
+        }
+        if self.mounted_from(&form.key) {
+            self.show_error("Unmount this drive's partitions before applying changes to it.");
+            return;
+        }
+        if !form.can_apply() {
+            return;
+        }
+        let form = form.clone();
+        self.run(
+            true,
+            Some(
+                "Stop?\n\nWhile the backup is still being made nothing has been written to the drive, and the backup is deleted. Once the changes are being written they can't be stopped.",
+            ),
+            move |r| jobs::apply_changes(r, form),
+        );
+    }
+
+    pub fn changes_discard(&mut self, form: &ChangesForm) {
+        if self.mounted_from(&form.key) {
+            self.show_error("Unmount this drive's partitions before throwing its changes away.");
+            return;
+        }
+        let form = form.clone();
+        self.run(false, None, move |r| jobs::discard_changes(r, form));
+    }
+
+    pub fn label_selected(&mut self) {
+        let (Some(source), Some(part)) = (self.selected_source().cloned(), self.selected_partition().cloned()) else {
+            return;
+        };
+        if let Some(problem) = self.mount_choices.changes_problem() {
+            self.show_error(problem);
+            return;
+        }
+        if self.mounted_from(&source.key) {
+            self.show_error("Unmount this drive's partitions before changing a label.");
+            return;
+        }
+        let changes = self.mount_choices.changes_path();
+        if changes.is_none()
+            && let Some(disk) = &source.disk
+            && let Err(why) = safety::check_write(disk, false)
+        {
+            self.show_error(why);
+            return;
+        }
+        let detected = part.detected.clone();
+        self.run(false, None, move |r| jobs::prepare_label(r, source, detected, changes));
+    }
+
+    pub fn label_accepted(&mut self, form: &LabelForm) {
+        self.modal = None;
+        let Some(label) = form.new_label() else { return };
+        let key = &form.info.key;
+        let Some(source) = self.sources.iter().find(|s| &s.key == key).cloned() else {
+            return;
+        };
+        let Some(part) = source
+            .loaded
+            .as_ref()
+            .and_then(|l| l.partitions.iter().find(|p| p.id() == form.info.part_id))
+            .cloned()
+        else {
+            return;
+        };
+        // the window already refuses these, this is the last look before anything is written
+        if self.mounted_from(&source.key) {
+            self.show_error("Unmount this drive's partitions before changing a label.");
+            return;
+        }
+        let changes = form.info.changes_file.clone();
+        if changes.is_none()
+            && let Some(disk) = &source.disk
+            && let Err(why) = safety::check_write(disk, false)
+        {
+            self.show_error(why);
+            return;
+        }
+        let detected = part.detected.clone();
+        self.run(false, None, move |r| {
+            jobs::set_label(r, source, detected, label, changes)
+        });
     }
 
     pub fn unmount_selected(&mut self) {
@@ -569,6 +781,37 @@ impl App {
         self.run(false, None, move |r| jobs::unmount(r, entries));
     }
 
+    /// A partition can be unmounted without this program, `fusermount3 -u` or `umount`. The row
+    /// would say mounted until someone pressed Unmount, so it's looked at on every frame. Only
+    /// Linux and macOS can tell, the driver on Windows doesn't say.
+    fn notice_outside_unmounts(&mut self) {
+        // an unmount that is running owns its entries already, and nothing else starts during a job
+        if self.job.is_some() || self.mounts.is_empty() {
+            return;
+        }
+        let gone: Vec<(String, String)> = self
+            .mounts
+            .iter()
+            .filter(|(_, mounted)| mounted.finished())
+            .map(|(key, _)| key.clone())
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        let mut entries = Vec::new();
+        for key in gone {
+            if let Some(mounted) = self.mounts.remove(&key) {
+                self.add_log(format!(
+                    "{} was unmounted from outside freeXplorer-rs.",
+                    mounted.mount_point()
+                ));
+                entries.push((key.0, key.1, mounted));
+            }
+        }
+        // what the volume still had to write is saved now, the same way Unmount does it
+        self.run(false, None, move |r| jobs::unmount(r, entries));
+    }
+
     pub fn open_selected_folder(&self) {
         if let Some(m) = self.selected_partition().and_then(|p| p.mount.as_ref()) {
             fx_platform::open_in_shell(&shell_path(&m.point));
@@ -580,7 +823,8 @@ impl App {
             return;
         };
         let detected = part.detected.clone();
-        self.run(false, None, move |r| jobs::check(r, source, detected));
+        let changes = self.mount_choices.changes_path();
+        self.run(false, None, move |r| jobs::check(r, source, detected, changes));
     }
 
     pub fn format_selected(&mut self) {
@@ -817,6 +1061,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.drain_messages();
+        self.notice_outside_unmounts();
         self.poll_devices();
         self.close_requested(&ctx);
 

@@ -129,6 +129,8 @@ pub fn list(run: Run) -> Vec<DiskInfo> {
             path: format!("/dev/r{id}"),
             length,
             sector_size: number(&info, "DeviceBlockSize").filter(|&s| s > 0).unwrap_or(512) as u32,
+            // diskutil only says the block size the system addresses it in
+            physical_sector_size: 0,
             model: text(&info, "MediaName").unwrap_or("").trim().to_string(),
             serial: String::new(),
             bus: bus.to_string(),
