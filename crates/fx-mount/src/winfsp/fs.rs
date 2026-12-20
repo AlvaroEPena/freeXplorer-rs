@@ -5,7 +5,6 @@
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use chrono::NaiveDateTime;
 use fx_core::fatx::{Attributes, FatxVolume, NodeId, NodeInfo, name, time};
 use fx_core::{Error, ErrorKind};
 use winfsp::filesystem::{
@@ -155,6 +154,7 @@ impl FatxFs {
         out.ea_size = 0;
     }
 
+    #[allow(unsafe_code)]
     fn copy_security(&self, buffer: Option<&mut [c_void]>) -> Result<u64> {
         let wanted = self.security.len();
         if let Some(buffer) = buffer {
@@ -246,17 +246,17 @@ fn fatx_attributes(windows: u32) -> Attributes {
 
 const FILETIME_UNIX_GAP: i64 = 11_644_473_600;
 
-fn to_file_time(local: NaiveDateTime) -> u64 {
-    let seconds = time::to_utc(local).and_utc().timestamp() + FILETIME_UNIX_GAP;
+fn to_file_time(local: time::DateTime) -> u64 {
+    let seconds = time::to_unix_seconds(local) + FILETIME_UNIX_GAP;
     seconds.max(0) as u64 * 10_000_000
 }
 
-fn from_file_time(stamp: u64) -> Option<NaiveDateTime> {
+fn from_file_time(stamp: u64) -> Option<time::DateTime> {
     if stamp == 0 || stamp == u64::MAX {
         return None;
     }
     let seconds = (stamp / 10_000_000) as i64 - FILETIME_UNIX_GAP;
-    chrono::DateTime::from_timestamp(seconds, 0).map(|utc| time::from_utc(utc.naive_utc()))
+    time::from_unix_seconds(seconds)
 }
 
 impl FileSystemContext for FatxFs {

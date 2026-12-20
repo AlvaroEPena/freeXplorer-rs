@@ -7,18 +7,17 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
-chrono = "0.4.45"
-ctrlc = { version = "3.5.2", features = ["termination"] }
-fx_core = { version = "1.0.0-rc.1", path = "../fx-core" }
-fx_mount = { version = "1.0.0-rc.1", path = "../fx-mount" }
-fx_platform = { version = "1.0.0-rc.1", path = "../fx-platform" }
-sha2 = "0.11.1"
+ctrlc = { version = "3.5.4", features = ["termination"] }
+fx_core = { version = "1.0.0-rc.2", path = "../fx-core" }
+fx_mount = { version = "1.0.0-rc.2", path = "../fx-mount" }
+fx_platform = { version = "1.0.0-rc.2", path = "../fx-platform" }
+sha2 = "0.11.3"
 
 [target."cfg(unix)".dependencies]
-libc = "0.2"
+rustix = { version = "1.1.6", features = ["process"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
 
 [target."cfg(windows)".build-dependencies]
-winfsp = { version = "0.13.1", default-features = false, features = ["delayload"] }
+winfsp = { version = "0.13.3", default-features = false, features = ["delayload"] }

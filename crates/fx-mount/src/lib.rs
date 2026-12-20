@@ -1,10 +1,12 @@
 //! Makes a FATX partition show up as a drive or a folder in the file manager. Windows does that
 //! through WinFsp; Linux and macOS will use FUSE.
+#![deny(unsafe_code)]
 
 use std::fmt;
 
 use fx_core::fatx::FatxVolume;
 
+// The adapter is safe by default; the few raw FFI operations opt in at function scope.
 #[cfg(windows)]
 mod winfsp;
 #[cfg(windows)]

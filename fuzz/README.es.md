@@ -24,8 +24,8 @@ export RUSTC_BOOTSTRAP=1
 cargo fuzz run volume_open -s none corpus/volume_open seeds/volume_open -- -timeout=10 -max_len=600000
 ```
 
-`-s none` deja fuera los sanitizadores, que a este programa le sirven poco: es Rust, con unos pocos bloques `unsafe` para
-llamadas al sistema y las bibliotecas de montaje que estos objetivos no alcanzan, y lo que se busca son pánicos, desbordamientos
+`-s none` deja fuera los sanitizadores, que a este programa le sirven poco: es Rust sin código
+`unsafe` en Linux y macOS (y en Windows solo llamadas a la API de Windows que estos objetivos no alcanzan), y lo que se busca son pánicos, desbordamientos
 (los objetivos se compilan con comprobación de desbordamiento), cuelgues y memoria que crece. `corpus/` es donde va lo que
 encuentra el fuzzer (no se conserva), y `seeds/` es de donde parte. Las semillas las hace `cargo run --example make_seeds`:
 volúmenes con carpetas, archivos borrados, una cadena suelta y carpetas ilegibles, archivos de cambios y ajustes. Toda entrada

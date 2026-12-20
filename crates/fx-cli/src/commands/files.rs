@@ -2,9 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime};
 
-use chrono::NaiveDateTime;
 use fx_core::fatx::{self, Attributes, FatxVolume, NodeId, NodeInfo, name, time};
 use fx_core::xbox360::scanner;
 use fx_core::{Error, ErrorKind, size};
@@ -68,7 +67,7 @@ fn print_entry(ctx: &mut Context, node: &NodeInfo, detailed: bool) {
         flag(Attributes::HIDDEN, 'h'),
         flag(Attributes::SYSTEM, 's'),
         size,
-        node.modified.format("%Y-%m-%d %H:%M")
+        node.modified.strftime("%Y-%m-%d %H:%M")
     );
 }
 
@@ -128,17 +127,12 @@ impl<'a, 'b> Stats<'a, 'b> {
     }
 }
 
-fn to_system_time(local: NaiveDateTime) -> SystemTime {
-    let seconds = time::to_utc(local).and_utc().timestamp();
-    if seconds >= 0 {
-        UNIX_EPOCH + Duration::from_secs(seconds as u64)
-    } else {
-        UNIX_EPOCH - Duration::from_secs(seconds.unsigned_abs())
-    }
+fn to_system_time(local: time::DateTime) -> SystemTime {
+    time::to_system_time(local)
 }
 
-fn from_system_time(stamp: SystemTime) -> NaiveDateTime {
-    time::from_utc(chrono::DateTime::<chrono::Utc>::from(stamp).naive_utc())
+fn from_system_time(stamp: SystemTime) -> time::DateTime {
+    time::from_system_time(stamp)
 }
 
 // get <target> [partition] <path> <dest>

@@ -4,25 +4,21 @@
 
 ## Qué necesitas
 
-Necesitas [Rust](https://rustup.rs) **1.95 o más reciente** (el egui 0.37 de la ventana lo pide) y un enlazador de C. Una
-compilación de solo el núcleo en Linux necesita poco más; el workspace completo (incluida la interfaz gráfica) también requiere
-las bibliotecas de desarrollo que se indican abajo. Windows y macOS necesitan herramientas específicas para el montaje.
+Necesitas [Rust](https://rustup.rs) **1.95 o más reciente** (el egui 0.37 de la ventana lo pide) y un enlazador de C. En Linux
+no hace falta nada más para compilar. Windows y macOS necesitan una cosa más cada uno por el montaje.
 
 | | para compilar | para ejecutar |
 |---|---|---|
-| **Windows 10/11 x64; Windows 11 ARM64** | Visual Studio Build Tools (la carga de trabajo de C++) y [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), que los enlaces a WinFsp usan mientras compilan. Si la compilación no lo encuentra, pon `LIBCLANG_PATH` apuntando a su carpeta `bin` | el [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) 2015-2022 para la arquitectura correspondiente (instala el paquete x64 o ARM64, según el caso), un controlador gráfico con OpenGL 2, y [WinFsp](https://winfsp.dev) solo para montar (`winget install WinFsp.WinFsp`, o el botón *Install driver`). WinFsp admite ARM64 nativo |
-| **Linux** | Para el workspace completo en Debian/Ubuntu: `sudo apt install build-essential pkg-config libssl-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev`. Una compilación de solo el núcleo necesita menos paquetes. Este proyecto no necesita cabeceras de desarrollo de FUSE para compilar su dependencia `fuser`. | FUSE 3 para montar (`sudo apt install fuse3`; el botón *Install driver* lo hace con apt, dnf, pacman o zypper). La ventana también necesita un escritorio con OpenGL funcional. Los botones *Browse...* usan el diálogo de archivos de tu escritorio (`xdg-desktop-portal`): sin él no hacen nada, y puedes escribir la ruta |
+| **Windows 10/11 x86_64; Windows 11 ARM64** | Visual Studio Build Tools (la carga de trabajo de C++) y [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), que los enlaces a WinFsp usan mientras compilan. Si la compilación no lo encuentra, pon `LIBCLANG_PATH` apuntando a su carpeta `bin` | el [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) 2015-2022 de la arquitectura correspondiente (x64 o ARM64; la mayoría de los PC ya lo tienen), un controlador gráfico con OpenGL 2, y [WinFsp](https://winfsp.dev) solo para montar (`winget install WinFsp.WinFsp`, o el botón *Install driver*) |
+| **Linux** | `build-essential` (o el compilador y enlazador de C de tu distribución). No hacen falta las cabeceras de FUSE | FUSE 3 para montar (`sudo apt install fuse3`; el botón *Install driver* lo hace con apt, dnf, pacman o zypper). Para la ventana: OpenGL y las bibliotecas habituales de escritorio (`libxkbcommon`, `libgl1`, `libegl1`, y las de Wayland o X11, que cualquier escritorio ya tiene). Los botones *Browse...* usan el diálogo de archivos de tu escritorio (`xdg-desktop-portal`): sin él no hacen nada, y puedes escribir la ruta |
 | **macOS** | las herramientas de línea de comandos de Xcode, [macFUSE](https://macfuse.github.io) y `pkg-config` (`brew install pkgconf`), porque la biblioteca de montaje busca macFUSE mientras compila | macFUSE, que necesita tu aprobación en Ajustes del Sistema y un reinicio |
 
 WinFsp se carga al montar y no hace falta para arrancar el programa ni para nada más.
 
 ## Compilar
 
-Para clonar un fork, sustituye `TU-USUARIO` por el nombre de tu cuenta de GitHub. Para compilar el proyecto original,
-clona `https://github.com/AlvaroEPena/freeXplorer-rs.git`.
-
 ```
-git clone https://github.com/TU-USUARIO/freeXplorer-rs.git
+git clone https://github.com/AlvaroEPena/freeXplorer-rs
 cd freeXplorer-rs
 cargo build --release
 ```
@@ -80,7 +76,7 @@ sistemas de archivos montados, que toma por un disco del PC. `list --scan` solo 
 
 ## Comprobar tu compilación
 
-El trabajo de GitHub Actions en Linux ejecuta estas tres comprobaciones en cada push y pull request. También puedes ejecutarlas localmente antes de enviar un cambio:
+Estas tres son lo que tiene que pasar para dar un cambio por hecho, y las tres pasan en esta versión (Rust 1.100 en Linux):
 
 ```
 cargo fmt --all -- --check
@@ -104,34 +100,33 @@ Las pruebas son más de quinientas. Algunas conviene conocerlas:
 `rustup component add llvm-tools-preview`) y ejecuta `scripts/coverage.sh`, o `scripts/coverage.sh --html` para un informe que
 abrir en el navegador.
 
+**Límites de `unsafe`.** Las compilaciones de Linux y macOS no contienen `unsafe` explícito del proyecto, algo que se exige con `#![deny(unsafe_code)]` y `#![forbid(unsafe_code)]` en la CLI. Windows todavía necesita una pequeña frontera FFI para solicitudes IOCTL de dispositivos, solicitudes de energía, IOCTL de archivos dispersos, llamadas de versión/descriptores de seguridad de WinFsp y la copia de un descriptor a un buffer propiedad de WinFsp. Las operaciones de nivel superior —enumerar unidades, consultar volúmenes, acceder al Registro, comprobar elevación, cargar DLL y solicitar UAC desde la GUI— ahora utilizan envoltorios seguros de `winsafe` y `winreg`. El `unsafe` restante está confinado a `fx-core/src/sparse.rs`, `fx-platform/src/windows.rs` y el módulo `fx-mount/src/winfsp/`; cada área lo habilita explícitamente, por lo que un `unsafe` nuevo en otro lugar no compila.
+
 **Fuzzing.** `fuzz/` tiene objetivos de `cargo-fuzz` para el escáner, el lector de volúmenes y la reparación, el lector de
 archivos de cambios y el lector de preferencias. Mira [fuzz/README.es.md](../../fuzz/README.es.md).
 
-**Otros sistemas y arquitecturas.** CI comprueba todo el workspace en runners ARM64 nativos de Linux y Windows, además
-de los trabajos x64. El destino de Release para Windows ARM64 es `aarch64-pc-windows-msvc`; tanto los enlaces de WinFsp
-como WinFsp disponen de una biblioteca ARM64. El trabajo de CI en macOS solo comprueba `fx_core` y `fx_platform`; el
-workflow de Release, activado por una etiqueta, instala macFUSE e intenta compilar todo el proyecto tanto para Intel como
-para Apple Silicon. Son comprobaciones de compilación, no pruebas de ejecución con discos físicos ni de todas las
-combinaciones de escritorio y controlador en hardware ARM.
+**Otros sistemas.** El registro de la revisión del código también indica que `fx-core` y `fx-platform` se compilaron para
+`x86_64-pc-windows-msvc` y `aarch64-apple-darwin` con `cargo check --target`. Esa comprobación histórica no compiló el
+crate de montaje. El CI del fork ahora compila el workspace completo en Windows x86_64 y ARM64; el workflow de Release
+intenta compilaciones completas de macOS con macFUSE instalado. Son comprobaciones de compilación, no pruebas en ejecución.
 
 **Con hardware real.** Las pruebas usan archivos de imagen y unidades simuladas.
-[PHYSICAL_DISK_TEST_PLAN.es.md](../../PHYSICAL_DISK_TEST_PLAN.es.md) lista lo que todavía hay que probar con un
+[PHYSICAL_DISK_TEST_PLAN.md](../../PHYSICAL_DISK_TEST_PLAN.md) lista lo que todavía hay que probar con un disco real, en un
 orden prudente.
 
 ## GitHub Actions
 
-El repositorio incluye workflows en `.github/workflows/`. Si este proyecto es un fork de GitHub, activa Actions
-desde la pestaña **Actions** del fork antes de esperar que se ejecuten los workflows; GitHub los deshabilita por defecto
-en los forks. La [guía de GitHub](GITHUB.md) explica cómo publicar y mantener el fork.
+El repositorio tiene tres workflows en `.github/workflows/`. En un fork, activa Actions desde la pestaña **Actions** antes de esperar que se ejecuten. Consulta [GITHUB.md](GITHUB.md) para ver cómo trabajar con el fork y publicar versiones.
 
+| Workflow | Cuándo se ejecuta | Comprobaciones o resultado |
+|---|---|---|
+| `ci.yml` | Push, pull request o ejecución manual | Linux x86_64 ejecuta `cargo fmt`, Clippy, las pruebas del workspace y el formato del manifiesto de fuzzing. Linux ARM64 y Windows x86_64/ARM64 compilan el workspace y los objetivos de prueba. macOS comprueba `fx_core` y `fx_platform`; no ejecuta la capa de montaje macFUSE. |
+| `fuzz.yml` | Programación semanal o ejecución manual | Ejecuta cuatro objetivos `cargo-fuzz` durante sesiones limitadas de 60 segundos. Si hay entradas que provocan fallos, se suben como artefactos durante 14 días. |
+| `release.yml` | Al subir una etiqueta `v*` | Compila seis paquetes CLI/GUI para Linux x86_64/ARM64, Windows x86_64/ARM64, macOS Intel y Apple Silicon. Cada paquete incluye una suma SHA-256 y se adjunta a una GitHub Release. |
 
-- `ci.yml` ejecuta formato, Clippy y toda la batería de pruebas del workspace en Linux; comprueba que todo el workspace y sus objetivos de prueba compilan en Windows; y comprueba `fx_core` y `fx_platform` en macOS. El trabajo de macOS no compila ni ejecuta la capa de montaje de macFUSE.
-- `fuzz.yml` ejecuta cada uno de los cuatro objetivos de `cargo-fuzz` durante una sesión limitada de 60 segundos cada semana. También puedes iniciarlo manualmente desde la pestaña **Actions** del repositorio. Si el fuzzing encuentra un fallo, el workflow sube la entrada que lo provoca como artefacto durante 14 días.
-- `release.yml` se ejecuta al subir una etiqueta `v*`. Compila la CLI y la GUI para Linux x86_64 y ARM64, Windows x86_64 y ARM64, macOS Intel x86_64 y macOS Apple Silicon arm64; después publica seis archivos `.tar.gz` / `.zip` junto con sus sumas SHA-256. Ambas compilaciones de Linux usan runners Ubuntu 24.04 (glibc 2.39) para que las dos arquitecturas compartan la misma base; las distribuciones con una glibc más antigua podrían no ejecutar esos binarios. Una etiqueta con guion (por ejemplo, `v1.0.0-rc.1`) se publica como pre-release. El workflow comprueba que la versión de la etiqueta coincida con la del workspace en `Cargo.toml`.
+La siguiente candidata del fork es `1.0.0-rc.2`; la etiqueta correspondiente es `v1.0.0-rc.2`. La `v` forma parte de la etiqueta de Git, no de la versión del workspace Cargo. El workflow comprueba que ambas versiones coincidan y marca como pre-release las etiquetas que contienen un guion. No reutilices la etiqueta `v1.0.0-rc.1`, que ya está publicada.
 
-Los paquetes de Release incluyen ambos programas y la documentación, pero no son instaladores. En macOS, la GUI se incluye como un paquete `.app` básico que se puede abrir desde Finder; en Linux y Windows se entrega como un ejecutable normal junto a la CLI. Windows puede necesitar el Visual C++ Redistributable; WinFsp solo es necesario para montar. Linux necesita FUSE 3 para montar. macOS necesita componentes compatibles de macFUSE para montar. Los binarios de macOS no están firmados ni notarizados; los de Windows no tienen firma Authenticode.
-
-Estos trabajos se ejecutan en runners de GitHub y no acceden a discos Xbox físicos. No pueden validar el comportamiento del hardware, el reconocimiento por la consola ni la instalación y ejecución de WinFsp/FUSE/macFUSE. Un workflow en verde no sustituye el [plan de pruebas con discos físicos](../../PHYSICAL_DISK_TEST_PLAN.es.md).
+Las dos compilaciones de Linux usan Ubuntu 24.04 (glibc 2.39), por lo que podrían no funcionar en distribuciones con una glibc anterior. Los ejecutables de Windows no tienen firma Authenticode; los binarios de macOS no están firmados ni notarizados. Windows puede necesitar el Visual C++ Redistributable; WinFsp solo hace falta para montar. Linux necesita FUSE 3 y macOS necesita componentes macFUSE compatibles para montar. Una compilación correcta no valida el montaje en tiempo de ejecución, las escrituras en discos físicos ni el reconocimiento por la consola. Sigue el [plan de pruebas con discos físicos](../../PHYSICAL_DISK_TEST_PLAN.md).
 
 ## Si algo sale mal
 
@@ -160,11 +155,4 @@ Estos trabajos se ejecutan en runners de GitHub y no acceden a discos Xbox físi
 
 ## Hecho con
 
-Rust, con unos pocos crates pequeños: `chrono`, `sha2`, `lru`, `thiserror`, `getrandom` y `ctrlc` para el núcleo y la
-herramienta de línea de comandos. La ventana está hecha con [egui](https://github.com/emilk/egui) mediante `eframe`, con
-`egui_extras` y `rfd` para la tabla y los diálogos de archivos. En Windows el montaje usa `windows-sys` y el crate
-[`winfsp`](https://crates.io/crates/winfsp). En Linux y macOS el montaje pasa por FUSE con el crate
-[`fuser`](https://crates.io/crates/fuser), y `libc` y `plist` se encargan allí de los detalles de los discos. En Linux el
-núcleo también usa `libc` para pedirle al sistema que olvide lo que recuerda de un disco, de modo que una comprobación
-después de escribir lea lo que de verdad llegó. Los objetivos de fuzzing usan `libfuzzer-sys`, que no forma parte de lo que se
-compila para usar.
+Rust, con algunos crates específicos: `jiff` para las fechas FATX, `sha2` para los hashes, `lru`, `thiserror`, `getrandom` y `ctrlc` para el núcleo y la línea de comandos. La ventana está hecha con [egui](https://github.com/emilk/egui) mediante `eframe`, con `egui_extras` y `rfd` para la tabla y los diálogos de archivos. En Windows, el montaje usa WinFsp; el acceso seguro a las API de Windows y al Registro usa `winsafe` y `winreg`, mientras que `windows-sys` queda en los límites estrechos de FFI. En Linux y macOS el montaje pasa por FUSE con [`fuser`](https://crates.io/crates/fuser); `rustix` proporciona envoltorios seguros de llamadas al sistema y `plist` gestiona los detalles de los discos. En Linux el núcleo también usa `rustix` para pedirle al sistema que olvide lo que recuerda de un disco, de modo que una comprobación después de escribir lea lo que de verdad llegó. Los objetivos de fuzzing usan `libfuzzer-sys`, que no forma parte de lo que se compila para usar.

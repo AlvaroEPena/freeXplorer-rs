@@ -39,21 +39,15 @@ pub type Device = Arc<dyn BlockDevice>;
 /// Asks the system to forget the cached contents of a file or raw disk. The data must already be
 /// on the drive (fsync first), only clean pages can be dropped. Linux only for now, other systems
 /// answer `Ok(false)`.
+///
+/// This is `posix_fadvise(DONTNEED)`, which for a raw disk drops the pages the system keeps of the
+/// disk itself. Earlier versions also sent the disk the `BLKFLSBUF` request (flush and drop its
+/// buffers), which can't be made without `unsafe`: once the data has been synced there is nothing
+/// left for it to flush, and the clean pages are what `DONTNEED` drops.
 #[cfg(target_os = "linux")]
 pub fn drop_file_cache(file: &File) -> io::Result<bool> {
-    use std::os::fd::AsRawFd;
-    let fd = file.as_raw_fd();
-    // BLKFLSBUF: for a block device this also drops the buffers it keeps. It needs privileges and
-    // means nothing for a plain file, so a refusal is no reason to stop.
-    // SAFETY: plain ioctl on a file descriptor that stays open for the whole call
-    unsafe { libc::ioctl(fd, 0x1261 as _, 0) };
-    // SAFETY: plain call on a file descriptor that stays open for the whole call
-    let rc = unsafe { libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_DONTNEED) };
-    if rc == 0 {
-        Ok(true)
-    } else {
-        Err(io::Error::from_raw_os_error(rc))
-    }
+    rustix::fs::fadvise(file, 0, None, rustix::fs::Advice::DontNeed)?;
+    Ok(true)
 }
 
 #[cfg(not(target_os = "linux"))]

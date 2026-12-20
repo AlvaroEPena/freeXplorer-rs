@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 use std::io::{self, BufReader, Write};
 
 use freexplorer_rs::{Context, run};

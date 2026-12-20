@@ -1,14 +1,12 @@
 # Comparativa: FATX · freeXplorer-rs original · esta versión
 
-[English](../COMPARISON.md) · **Español**
-
 Tres herramientas para trabajar con los discos de la Xbox 360 (FATX/XTAF) desde un PC, puestas lado a lado: qué hace
 cada una, cómo lo hace, qué le falta, y qué no tiene ninguna.
 
 - **FATX** es el proyecto de SourceForge de Christophe Duverger, versión 1.20 (4 de noviembre de 2026).
 - **freeXplorer-rs original** es el repositorio de GitHub `AlvaroEPena/freeXplorer-rs` tal como está publicado.
 - **Esta versión** es la que sale de este trabajo: la fase 4 con todo lo hecho hasta ahora (ver
-  [CHANGES_REVIEW.md](../../CHANGES_REVIEW.es.md)).
+  [CHANGES_REVIEW.md](../../CHANGES_REVIEW.md)).
 
 ## Cómo leer esto, y de dónde sale cada dato
 
@@ -175,8 +173,8 @@ cada una, cómo lo hace, qué le falta, y qué no tiene ninguna.
 
 | | FATX | Original | Esta versión |
 |---|---|---|---|
-| Pruebas | ✅ unitarias e integración (`tests/`: contexto, dispositivo, mapa de disco, entradas, partición, FUSE...) | ✅ (`cargo test` en el README; cuántas ❔) | ✅ 524 (núcleo 323, CLI 96, montaje 31, plataforma 28, ventana 46) |
-| Análisis de memoria y concurrencia | ✅ cobertura, código muerto, sanitizadores, memcheck, helgrind, drd | casi n.a. (Rust, con algo de `unsafe`) | casi n.a. (Rust, con ~34 usos de `unsafe` sin pasar por `miri`) |
+| Pruebas | ✅ unitarias e integración (`tests/`: contexto, dispositivo, mapa de disco, entradas, partición, FUSE...) | ✅ (`cargo test` en el README; cuántas ❔) | ✅ 526 (núcleo 323, CLI 96, montaje 31, plataforma 30, ventana 46) |
+| Análisis de memoria y concurrencia | ✅ cobertura, código muerto, sanitizadores, memcheck, helgrind, drd | n.a. (Rust) | n.a. (Rust, y sin `unsafe` en Linux y macOS: lo exige el compilador; en Windows quedan 10 expresiones FFI `unsafe` explícitas, aisladas) |
 | Fuzzing | ❔ | ❔ | ✅ `cargo-fuzz`: escáner, volumen (con reparación), lector de cambios y de preferencias; encontró y corrigió un bucle real |
 | Disco que falla / corte de luz simulados | ❔ | ❔ | ✅ |
 | Sectores de 4096 simulados | ❔ | ❔ | ✅ |
@@ -195,9 +193,9 @@ Brechas honestas, para no dar por hecho que esta versión lo cubre todo:
 5. **Responder `sí` a todo de una vez en el formateo** (`mkfs -y`) y `no` a todo (`-n`): aquí hay `--yes` y la confirmación
    escrita, pero no el `-n`.
 6. **Código de salida compuesto** por sumas (8 operativo, 16 uso), que permite distinguir causas en un guion.
-7. **Revisión de calidad de memoria** (valgrind, helgrind, drd, sanitizadores). En Rust casi todo no aplica, pero el proyecto
-   tiene unas 34 apariciones de `unsafe` (llamadas al sistema y el FFI de WinFsp y FUSE, sobre todo en `fx-mount` y
-   `fx-platform`) que no han pasado por `miri` ni por sanitizadores.
+7. **Revisión de calidad de memoria** (valgrind, helgrind, drd, sanitizadores). En Rust casi todo no aplica: esta versión no
+   tiene código `unsafe` en Linux y macOS. En Windows quedan 10 expresiones FFI `unsafe` explícitas en módulos aislados que no han pasado por
+   sanitizadores.
 
 ## 4. Lo que esta versión hace y los otros dos no documentan
 
@@ -261,7 +259,7 @@ esfuerzo; ninguna se ha empezado.
 | **Manifiestos de hashes de un árbol** (crear y verificar una lista de SHA-256 de una carpeta del disco) | detectar corrupción silenciosa de juegos y partidas en el tiempo | bajo-medio |
 | **Reconocer el contenido** (nombre del juego por su Title ID, paquetes STFS: título, tipo, tamaño, miniatura) | que la gente vea "Halo 3" y no `4D5307E6`; seleccionar qué copiar o borrar | medio; hay que leer el formato de los paquetes, sin código de terceros |
 | **Salud del disco** (lectura de SMART y aviso antes de operar sobre un disco que falla) | decidir hacer la copia tolerante antes de que sea tarde | bajo-medio; depende del sistema y del adaptador |
-| **Paquetes y lanzamientos** (AUR, `.deb`, instalador de Windows, binarios firmados con suma de comprobación, integración continua) | que no haya que compilar para usarlo | bajo, pero constante |
+| **Paquetes e instaladores del sistema** (AUR, `.deb`, instalador de Windows y binarios firmados; este fork ya tiene integración continua, archivos de Release para seis destinos y sumas SHA-256) | que no haya que compilar para usarlo | bajo, pero constante |
 | **Traducción de la interfaz** (la ventana solo está en inglés) | llegar a más gente | bajo-medio |
 | **Escaneo paralelo** (el punto del `TODO` de FATX) | discos grandes con muchas carpetas | medio |
 | **Desfragmentar** (el `defrag.fatx` del `TODO`) | mejorar los tiempos de lectura en discos muy usados | alto; poco beneficio en discos modernos |

@@ -29,7 +29,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
-use chrono::NaiveDateTime;
+use super::time::DateTime;
 
 use super::name::{self, MAX_LENGTH};
 use super::time;
@@ -91,7 +91,7 @@ pub struct DeletedEntry {
     pub is_folder: bool,
     pub size: u64,
     pub first_cluster: u32,
-    pub modified: NaiveDateTime,
+    pub modified: DateTime,
     /// The folder it was in was deleted too.
     pub in_deleted_folder: bool,
     pub chances: Recoverability,
@@ -117,7 +117,7 @@ struct Candidate {
     is_folder: bool,
     size: u64,
     first_cluster: u32,
-    modified: NaiveDateTime,
+    modified: DateTime,
     in_deleted_folder: bool,
 }
 

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/fx-core", "crates/fx-platform", "crates/fx-mount", "crates/fx-cli", "crates/fx-gui"]
 
 [workspace.package]
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.2"
 edition = "2024"
 # egui 0.37, which the window is built on, asks for this
 rust-version = "1.95"

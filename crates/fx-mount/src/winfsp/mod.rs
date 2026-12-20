@@ -8,13 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use fx_core::fatx::FatxVolume;
 use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
-use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
-use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
-use windows_sys::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY, RRF_RT_REG_SZ,
-    RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
-};
 use winfsp::host::{FileSystemHost, VolumeParams};
+use winreg::enums::{KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
+use winreg::{HKCU, HKLM, RegKey};
 
 use crate::MountError;
 use fs::{FatxFs, OPEN_SECURITY};
@@ -32,8 +28,6 @@ pub const DRIVER_PAGE: &str = "https://winfsp.dev/rel/";
 
 /// Where WinFsp put its library, from the registry, whichever view of it has the key.
 fn installed_library() -> Option<std::path::PathBuf> {
-    let key_path = wide(r"SOFTWARE\WinFsp");
-    let value = wide("InstallDir");
     let dll = if cfg!(target_arch = "x86_64") {
         "winfsp-x64.dll"
     } else if cfg!(target_arch = "aarch64") {
@@ -42,31 +36,13 @@ fn installed_library() -> Option<std::path::PathBuf> {
         "winfsp-x86.dll"
     };
     for view in [KEY_WOW64_32KEY, KEY_WOW64_64KEY] {
-        // SAFETY: the strings are nul terminated, the key is closed again and the size is in bytes
-        let dir = unsafe {
-            let mut key: HKEY = std::ptr::null_mut();
-            if RegOpenKeyExW(HKEY_LOCAL_MACHINE, key_path.as_ptr(), 0, KEY_READ | view, &mut key) != 0 {
-                continue;
-            }
-            let mut buffer = vec![0u16; 520];
-            let mut bytes = (buffer.len() * 2) as u32;
-            let status = RegGetValueW(
-                key,
-                std::ptr::null(),
-                value.as_ptr(),
-                RRF_RT_REG_SZ,
-                std::ptr::null_mut(),
-                buffer.as_mut_ptr().cast(),
-                &mut bytes,
-            );
-            RegCloseKey(key);
-            if status != 0 {
-                continue;
-            }
-            let length = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
-            std::path::PathBuf::from(String::from_utf16_lossy(&buffer[..length]))
+        let Ok(key) = HKLM.open_subkey_with_flags(r"SOFTWARE\WinFsp", KEY_READ | view) else {
+            continue;
         };
-        let path = dir.join("bin").join(dll);
+        let Ok(dir) = key.get_value::<String, _>("InstallDir") else {
+            continue;
+        };
+        let path = std::path::PathBuf::from(dir).join("bin").join(dll);
         if path.is_file() {
             return Some(path);
         }
@@ -82,9 +58,10 @@ fn driver_loaded() -> bool {
     static LOADED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *LOADED.get_or_init(|| {
         if let Some(path) = installed_library() {
-            let wide_path = wide(&path.to_string_lossy());
-            // SAFETY: nul terminated path; the library is meant to stay loaded
-            unsafe { LoadLibraryW(wide_path.as_ptr()) };
+            // Keep the WinFsp DLL loaded for the process lifetime, as the raw loader did before.
+            if let Ok(mut library) = winsafe::HINSTANCE::LoadLibrary(&path.to_string_lossy()) {
+                let _ = library.leak();
+            }
         }
         winfsp::winfsp_init().is_ok()
     })
@@ -95,6 +72,7 @@ pub fn driver_installed() -> bool {
 }
 
 /// "2.1", or None when WinFsp isn't installed.
+#[allow(unsafe_code)]
 pub fn driver_version() -> Option<String> {
     if !driver_loaded() {
         return None;
@@ -146,6 +124,7 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
 
+#[allow(unsafe_code)]
 fn open_security() -> Vec<u8> {
     let sddl = wide(OPEN_SECURITY);
     let mut descriptor: *mut c_void = std::ptr::null_mut();
@@ -302,8 +281,7 @@ pub(crate) fn free_drive_letters(taken: &HashSet<char>) -> Vec<char> {
 
 fn taken_letters() -> HashSet<char> {
     let mut taken = HashSet::new();
-    // SAFETY: no arguments
-    let mask = unsafe { GetLogicalDrives() };
+    let mask = winsafe::GetLogicalDrives();
     for i in 0..26u32 {
         if mask & (1 << i) != 0 {
             taken.insert((b'A' + i as u8) as char);
@@ -311,7 +289,7 @@ fn taken_letters() -> HashSet<char> {
     }
 
     // letters Windows keeps for disks that just aren't plugged in at the moment (only administrators can read this)
-    for name in registry_names(HKEY_LOCAL_MACHINE, r"SYSTEM\MountedDevices", true) {
+    for name in registry_names(&HKLM, r"SYSTEM\MountedDevices", true) {
         let upper = name.to_ascii_uppercase();
         if let Some(rest) = upper.strip_prefix(r"\DOSDEVICES\")
             && let [letter, b':'] = rest.as_bytes()
@@ -323,7 +301,7 @@ fn taken_letters() -> HashSet<char> {
 
     // network drives that come back at every logon. An elevated program can't see those through
     // GetLogicalDrives, they belong to the other half of the user's session.
-    for name in registry_names(HKEY_CURRENT_USER, "Network", false) {
+    for name in registry_names(&HKCU, "Network", false) {
         if let [letter] = name.as_bytes()
             && letter.is_ascii_alphabetic()
         {
@@ -333,49 +311,15 @@ fn taken_letters() -> HashSet<char> {
     taken
 }
 
-fn registry_names(root: HKEY, path: &str, values: bool) -> Vec<String> {
-    let path = wide(path);
-    let mut names = Vec::new();
-    // SAFETY: the key is closed again, buffers are sized in characters as the calls expect
-    unsafe {
-        let mut key: HKEY = std::ptr::null_mut();
-        if RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &mut key) != 0 {
-            return names;
-        }
-        for index in 0.. {
-            let mut buffer = [0u16; 512];
-            let mut length = buffer.len() as u32;
-            let status = if values {
-                RegEnumValueW(
-                    key,
-                    index,
-                    buffer.as_mut_ptr(),
-                    &mut length,
-                    std::ptr::null(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            } else {
-                RegEnumKeyExW(
-                    key,
-                    index,
-                    buffer.as_mut_ptr(),
-                    &mut length,
-                    std::ptr::null(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            };
-            if status != 0 {
-                break;
-            }
-            names.push(String::from_utf16_lossy(&buffer[..length as usize]));
-        }
-        RegCloseKey(key);
+fn registry_names(root: &RegKey, path: &str, values: bool) -> Vec<String> {
+    let Ok(key) = root.open_subkey(path) else {
+        return Vec::new();
+    };
+    if values {
+        key.enum_values().filter_map(Result::ok).map(|(name, _)| name).collect()
+    } else {
+        key.enum_keys().filter_map(Result::ok).collect()
     }
-    names
 }
 
 #[cfg(test)]

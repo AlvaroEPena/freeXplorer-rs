@@ -1,10 +1,8 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDateTime;
-
 use super::Flavor;
 use super::cluster_map::ClusterMap;
-use super::time;
+use super::time::{self, DateTime};
 
 /// A handle to a file or directory. It stays valid for as long as the volume is open, and
 /// after the thing is deleted it just says so instead of pointing at something else.
@@ -121,9 +119,9 @@ pub struct NodeInfo {
     pub attributes: Attributes,
     pub size: u64,
     pub first_cluster: u32,
-    pub created: NaiveDateTime,
-    pub modified: NaiveDateTime,
-    pub accessed: NaiveDateTime,
+    pub created: DateTime,
+    pub modified: DateTime,
+    pub accessed: DateTime,
     pub is_directory: bool,
     pub is_root: bool,
     pub is_deleted: bool,

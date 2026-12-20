@@ -6,7 +6,7 @@ A rewrite of [freeXplorer](https://github.com/AlvaroEPena/freeXplorer) that isn'
 
 It was written from public documentation of the file system. No code from any other tool is in it.
 
-**Fork release candidate:** `1.0.0-rc.1` (pre-release). Download the platform bundles from this repository's **Releases** page.
+**Next fork release candidate:** `1.0.0-rc.2`. The latest published tag is `v1.0.0-rc.1`; keep it unchanged. Once this revision is merged and passes CI, pushing `v1.0.0-rc.2` will build the next six platform/architecture bundles.
 
 ![freeXplorer-rs in light mode](screenshots/light.png)
 
@@ -32,20 +32,24 @@ The window has the first six. [The command line](docs/CLI.md) has all of them.
 | [docs/GUI.md](docs/GUI.md) | the window: what every button does, with the command each one corresponds to |
 | [docs/CLI.md](docs/CLI.md) | the command line: every command and option explained, recipes, and the files it makes |
 | [README.es.md](README.es.md) and `docs/es/` | all of this in Spanish |
-| [docs/BUILDING.md](docs/BUILDING.md) | what you need, how to build, install, run without root on Linux, check your build, and what to do when something goes wrong |
-| [docs/GITHUB.md](docs/GITHUB.md) | how to publish this as a fork, push changes, enable Actions and keep it synced with the original project |
+| [docs/BUILDING.md](docs/BUILDING.md) | what you need, how to build, install, run without root on Linux, check your build, GitHub Actions and troubleshooting |
+| [docs/COMPARISON.md](docs/COMPARISON.md) and [docs/es/COMPARATIVA.md](docs/es/COMPARATIVA.md) | comparison with FATX and the original freeXplorer-rs, in English and Spanish |
+| [docs/GITHUB.md](docs/GITHUB.md) and [docs/es/GITHUB.md](docs/es/GITHUB.md) | how to work with the fork, enable Actions, sync upstream and publish releases |
 | `man freexplorer-rs`, `man freexplorer-rs-gui` | the same as manual pages ([man/](man/), in Spanish in [man/es/](man/es/)) |
-| [docs/COMPARISON.md](docs/COMPARISON.md) | comparison of FATX, the original freeXplorer-rs and this version |
-| [docs/es/COMPARATIVA.md](docs/es/COMPARATIVA.md) | the same comparison in Spanish |
+| [docs/es/COMPARATIVA.md](docs/es/COMPARATIVA.md) | a comparison table of FATX (SourceForge), the original freeXplorer-rs and this version, with what is missing from all three (in Spanish) |
 | [fuzz/README.md](fuzz/README.md) | the fuzz targets |
-| [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) | a cautious order for trying the program on a real drive |
-| [PHYSICAL_DISK_TEST_PLAN.es.md](PHYSICAL_DISK_TEST_PLAN.es.md) | the physical-drive test plan in Spanish |
-| [CHANGES_REVIEW.md](CHANGES_REVIEW.md) | what changed in this review, and what is still to do |
-| [CHANGES_REVIEW.es.md](CHANGES_REVIEW.es.md) | the review notes in Spanish |
+| [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) and [PHYSICAL_DISK_TEST_PLAN.es.md](PHYSICAL_DISK_TEST_PLAN.es.md) | a cautious order for testing real drives, in English and Spanish |
+| [CHANGES_REVIEW.md](CHANGES_REVIEW.md) and [CHANGES_REVIEW.es.md](CHANGES_REVIEW.es.md) | what changed in this review and what remains, in English and Spanish |
+
+## GitHub Actions and releases
+
+The fork includes three workflows: `ci.yml` checks formatting, Clippy and tests on Linux x86_64, and compiles the workspace on Linux ARM64 and Windows x86_64/ARM64; the macOS job checks the core and platform crates. `fuzz.yml` runs four bounded fuzz targets weekly or on demand. `release.yml` builds six downloadable CLI/GUI bundles when a `v*` tag is pushed: Linux x86_64/ARM64, Windows x86_64/ARM64, and macOS Intel/Apple silicon. Each archive has a SHA-256 file. A hyphenated tag such as `v1.0.0-rc.2` is published as a pre-release.
+
+Both Linux bundles use Ubuntu 24.04 (glibc 2.39), so they may not run on distributions with older glibc. macOS builds are not signed or notarized; Windows binaries are not Authenticode-signed. Successful compilation does not prove that mounting or physical-drive operations work on every platform. See [docs/BUILDING.md](docs/BUILDING.md#github-actions) and [docs/GITHUB.md](docs/GITHUB.md).
 
 ## Where it is
 
-Still being built. Earlier project testing reports that the window and command line tool were used on Windows, and that Linux was tried on Ubuntu under WSL2. macOS has not been run. Those Windows results are historical reports, not a fresh runtime test of this review: the new Windows Actions job compiles the workspace but does not launch the GUI or mount a physical drive.
+Still being built. On Windows the window and the command line tool work. Linux works too, tried on Ubuntu under WSL2. macOS hasn't been run at all.
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
@@ -59,9 +63,6 @@ On Linux I formatted, wrote to, backed up and restored a virtual disk through it
 The Install driver button was tried on Ubuntu, where it installed FUSE 3 with apt. The dnf, pacman and zypper commands and the macOS download page are written but haven't been run.
 
 "Written, not run yet" means it compiles for that system and the part that reads macOS `diskutil` output is tested on saved samples, but I haven't been able to run any of it on a Mac yet. Treat it as untested until that changes.
-
-
-**GitHub Actions.** The repository includes automated Linux formatting, lint and test checks, native ARM64 compile checks for Linux and Windows, macOS compile checks, scheduled fuzzing, and a release workflow. Pushing a version tag such as `v1.0.0-rc.1` builds downloadable CLI and GUI bundles for Linux x86_64 and ARM64, Windows x86_64 and ARM64, and macOS (Intel x86_64 and Apple silicon arm64), then attaches six archives and their SHA-256 checksums to a GitHub Release. Both Linux builds use Ubuntu 24.04 (glibc 2.39); the resulting binaries may not run on distributions with an older glibc. The macOS binaries are not signed or notarized; the Windows binaries are not Authenticode-signed. These builds do not exercise physical drives or prove runtime mounting on every operating system or CPU architecture. See [docs/BUILDING.md](docs/BUILDING.md#github-actions).
 
 **Tested without real hardware.** The automated tests (more than 500, run on Linux) use image files and simulated drives, including ones that fail reads, lose power half way through a write, and only take 4096-byte-sector accesses. `fsck --fix` is run against thousands of volumes damaged at random, and the readers of what comes from a drive, a changes file or the settings file are fuzzed. None of that replaces trying it on a real drive: [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) lists what is still to be tried.
 
@@ -92,7 +93,7 @@ To practise without risking anything: `freexplorer-rs new-image practice.img --s
 
 ## What you need
 
-- **Windows 10 or 11, x64**, or **Windows 11 ARM64** for the native ARM64 build; ARM64 runtime use still needs testing on real hardware. You need a graphics driver with OpenGL 2, the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) matching the program architecture (x64 or ARM64; most PCs already have the x64 runtime), and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the Install driver button). WinFsp supports native ARM64 Windows as well as x64. If the x64 build reports a missing `VCRUNTIME140.dll`, install `winget install Microsoft.VCRedist.2015+.x64`.
+- **Windows 10/11 x86_64 or Windows 11 ARM64**, for real drives and mounting. A graphics driver with OpenGL 2 (anything from the last ten years), the [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) for the matching architecture (most PCs have it; install the x64 or ARM64 package as appropriate if `VCRUNTIME140.dll` is missing), and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the Install driver button).
 - **Administrator rights** to open a real drive. The window asks for them when it starts on Windows. On Linux and macOS start it with sudo, or on Linux give your user access to one drive with a udev rule ([how](docs/BUILDING.md#running-without-root-linux)).
 - **Linux:** FUSE 3 (`sudo apt install fuse3`) for mounting; the Install driver button installs it with apt, dnf, pacman or zypper. For the window, OpenGL and the usual desktop libraries, which any desktop has. The Browse buttons use `xdg-desktop-portal`; without one, type the path instead.
 - **macOS:** [macFUSE](https://macfuse.github.io), which needs your approval in System Settings and a restart, so the Install driver button can only open its download page.

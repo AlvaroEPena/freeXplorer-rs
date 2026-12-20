@@ -52,10 +52,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Run workspace tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Check fuzz-target formatting
         run: cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
@@ -90,10 +90,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Compile all crates and test targets
-        run: cargo check --workspace --all-targets
+        run: cargo check --locked --workspace --all-targets
 
   windows:
-    name: Windows · compile the full workspace
+    name: Windows · lint and test
     runs-on: windows-2025
     timeout-minutes: 35
     steps:
@@ -103,25 +103,37 @@ jobs:
       - name: Locate LLVM (required by the WinFsp bindings)
         shell: pwsh
         run: |
-          $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
-          if (-not $clang) {
-            choco install llvm --yes --no-progress
-            $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
+          function Find-Clang {
+            $cmd = Get-Command clang.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            $fallback = 'C:\Program Files\LLVM\bin\clang.exe'
+            if (Test-Path $fallback) { return $fallback }
+            return $null
           }
-          if (-not $clang) {
+          $clangPath = Find-Clang
+          if (-not $clangPath) {
+            choco install llvm --yes --no-progress
+            $clangPath = Find-Clang
+          }
+          if (-not $clangPath) {
             throw "clang.exe was not found after checking/installing LLVM"
           }
-          $llvmBin = Split-Path -Parent $clang.Source
+          $llvmBin = Split-Path -Parent $clangPath
           "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Install Rust (stable)
+      - name: Install Rust (stable) and Clippy
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Compile all crates and test targets
-        run: cargo check --workspace --all-targets
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Run workspace tests
+        run: cargo test --locked --workspace
 
   windows-arm64:
     name: Windows ARM64 · compile the full workspace
@@ -149,23 +161,26 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Compile all crates and test targets
-        run: cargo check --workspace --all-targets
+        run: cargo check --locked --workspace --all-targets
 
   macos:
-    name: macOS · check core and platform crates
+    name: macOS · lint and test core/platform
     runs-on: macos-15
     timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
 
-      - name: Install Rust (stable)
+      - name: Install Rust (stable) and Clippy
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
 
-      # The mount crate depends on macFUSE. This job deliberately checks only
-      # the two crates that can be built without installing/activating macFUSE.
-      - name: Check core and platform crates
-        run: cargo check -p fx_core -p fx_platform --all-targets
+      - name: Run Clippy on core and platform crates
+        run: cargo clippy --locked -p fx_core -p fx_platform --all-targets -- -D warnings
+
+      - name: Run tests on core and platform crates
+        run: cargo test --locked -p fx_core -p fx_platform

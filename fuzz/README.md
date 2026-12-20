@@ -24,9 +24,9 @@ export RUSTC_BOOTSTRAP=1
 cargo fuzz run volume_open -s none corpus/volume_open seeds/volume_open -- -timeout=10 -max_len=600000
 ```
 
-`-s none` leaves out the sanitizers, which this program has little use for: it is Rust, with a few
-`unsafe` blocks for system calls and the mounting libraries that these targets don't reach, and what is
-looked for is panics, overflow (the targets are built with overflow checks), hangs and memory that grows. `corpus/` is where what the fuzzer finds goes (it is not kept), and
+`-s none` leaves out the sanitizers, which this program has little use for: it is Rust with no
+`unsafe` code on Linux and macOS (and on Windows only calls to the Windows API that these targets don't reach), and
+what is looked for is panics, overflow (the targets are built with overflow checks), hangs and memory that grows. `corpus/` is where what the fuzzer finds goes (it is not kept), and
 `seeds/` is where it starts from. The seeds are made by `cargo run --example make_seeds`: volumes
 with folders, deleted files, a leaked chain and unreadable folders, changes files, and settings.
 Every input that ever made a target fail stays in `seeds/` as a regression, such as

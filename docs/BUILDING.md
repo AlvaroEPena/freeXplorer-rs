@@ -4,25 +4,21 @@
 
 ## What you need
 
-You need [Rust](https://rustup.rs) **1.95 or newer** (the window's egui 0.37 asks for it) and a C linker. A
-core-only Linux build needs little else; the full workspace (including the GUI) also needs the native development
-libraries listed below. Windows and macOS need platform-specific tools for mounting.
+You need [Rust](https://rustup.rs) **1.95 or newer** (the window's egui 0.37 asks for it) and a C linker. Nothing
+else is needed to build on Linux. Windows and macOS need one more thing each because of mounting.
 
 | | to build | to run |
 |---|---|---|
-| **Windows 10/11 x64; Windows 11 ARM64** | Visual Studio Build Tools (the C++ workload), and [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), which the WinFsp bindings use while they build. If the build can't find it, set `LIBCLANG_PATH` to its `bin` folder | the [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) 2015-2022 for the matching architecture (most PCs have it; install the x64 or ARM64 package as appropriate), a graphics driver with OpenGL 2, and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the *Install driver* button). WinFsp provides native ARM64 support |
-| **Linux** | For the full workspace on Debian/Ubuntu: `sudo apt install build-essential pkg-config libssl-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev`. A core-only build needs fewer packages. FUSE development headers are not required by this project's `fuser` dependency. | FUSE 3 for mounting (`sudo apt install fuse3`; the *Install driver* button does it with apt, dnf, pacman or zypper). The window also needs a working OpenGL desktop. The *Browse...* buttons use your desktop's file dialog (`xdg-desktop-portal`): without one they do nothing, and you can type the path instead |
+| **Windows 10/11 x86_64; Windows 11 ARM64** | Visual Studio Build Tools (the C++ workload), and [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`), which the WinFsp bindings use while they build. If the build can't find it, set `LIBCLANG_PATH` to its `bin` folder | the [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) 2015-2022 for the matching architecture (x64 or ARM64; most PCs already have it), a graphics driver with OpenGL 2, and [WinFsp](https://winfsp.dev) only for mounting (`winget install WinFsp.WinFsp`, or the *Install driver* button) |
+| **Linux** | `build-essential` (or your distribution's C compiler and linker). No FUSE headers are needed | FUSE 3 for mounting (`sudo apt install fuse3`; the *Install driver* button does it with apt, dnf, pacman or zypper). For the window: OpenGL and the usual desktop libraries (`libxkbcommon`, `libgl1`, `libegl1`, and the Wayland or X11 ones, which any desktop already has). The *Browse...* buttons use your desktop's file dialog (`xdg-desktop-portal`): without one they do nothing, and you can type the path instead |
 | **macOS** | the Xcode command line tools, [macFUSE](https://macfuse.github.io) and `pkg-config` (`brew install pkgconf`), because the mounting library looks for macFUSE while it builds | macFUSE, which needs your approval in System Settings and a restart |
 
 WinFsp is loaded when you mount and isn't needed to start the program or for anything else.
 
 ## Building
 
-For a fork, replace `YOUR-USERNAME` with your GitHub account name. To build the original project instead, clone
-`https://github.com/AlvaroEPena/freeXplorer-rs.git`.
-
 ```
-git clone https://github.com/YOUR-USERNAME/freeXplorer-rs.git
+git clone https://github.com/AlvaroEPena/freeXplorer-rs
 cd freeXplorer-rs
 cargo build --release
 ```
@@ -80,7 +76,7 @@ mount folder that is yours.
 
 ## Checking your build
 
-The Linux GitHub Actions job runs these three checks on pushes and pull requests. They can also be run locally before submitting a change:
+These three are what has to pass before a change is done, and all three pass on this version (Rust 1.100 on Linux):
 
 ```
 cargo fmt --all -- --check
@@ -103,31 +99,33 @@ The tests are a few hundred. Some are worth knowing about:
 `rustup component add llvm-tools-preview`) and run `scripts/coverage.sh`, or `scripts/coverage.sh --html` for a report
 to open in a browser.
 
+**`unsafe` boundaries.** Linux and macOS builds contain no explicit `unsafe` in the project, enforced by `#![deny(unsafe_code)]` and `#![forbid(unsafe_code)]` in the CLI. Windows still needs a small FFI boundary for raw device-control requests, power requests, sparse-file IOCTLs, WinFsp version/security-descriptor calls and copying a descriptor into a WinFsp-owned buffer. Higher-level operations such as drive enumeration, volume queries, Registry access, elevation checks, DLL loading and the GUI's UAC relaunch now use safe wrappers from `winsafe` and `winreg`. The remaining `unsafe` is confined to `fx-core/src/sparse.rs`, `fx-platform/src/windows.rs` and the `fx-mount/src/winfsp/` module; each area opts in explicitly, so a new `unsafe` elsewhere fails to compile.
+
 **Fuzzing.** `fuzz/` has `cargo-fuzz` targets for the scanner, the volume reader and repair, the changes-file reader
 and the settings reader. See [fuzz/README.md](../fuzz/README.md).
 
-**Other systems and architectures.** CI checks the full workspace on native Linux ARM64 and Windows ARM64 runners, in
-addition to the x64 jobs. The Windows ARM64 release target is `aarch64-pc-windows-msvc`; the WinFsp bindings and WinFsp
-itself provide an ARM64 library. The macOS CI job checks only `fx_core` and `fx_platform`; the tag-triggered release
-workflow installs macFUSE and attempts a full release build for both Intel and Apple silicon. These are compile checks,
-not runtime tests of physical drives or of every desktop/driver combination on ARM hardware.
+**Other systems.** The source-review record also notes that `fx-core` and `fx-platform` were compiled for
+`x86_64-pc-windows-msvc` and `aarch64-apple-darwin` with `cargo check --target`. That historical check did not compile the
+mount crate. The fork CI now compiles the full workspace on Windows x86_64 and ARM64; the release workflow attempts full
+macOS builds with macFUSE installed. Those are build checks, not runtime tests.
 
 **On real hardware.** The tests use image files and simulated drives.
 [PHYSICAL_DISK_TEST_PLAN.md](../PHYSICAL_DISK_TEST_PLAN.md) lists what still has to be tried on a real drive, in a
-cautious order; the [Spanish version](../PHYSICAL_DISK_TEST_PLAN.es.md) is also available.
+cautious order.
 
 ## GitHub Actions
 
-The repository includes workflows in `.github/workflows/`. When this project is a GitHub fork, enable Actions
-from the fork's **Actions** tab before expecting workflows to run; GitHub disables workflows in forks by default.
-The [GitHub guide](GITHUB.md) explains how to publish and maintain the fork.
+The repository has three workflows under `.github/workflows/`. On a fork, enable Actions from the **Actions** tab before expecting workflows to run. See [GITHUB.md](GITHUB.md) for the fork workflow and release instructions.
 
+| Workflow | Trigger | Checks or output |
+|---|---|---|
+| `ci.yml` | Push, pull request or manual run | Linux x86_64 runs `cargo fmt`, Clippy, workspace tests and fuzz-manifest formatting. Linux ARM64 and Windows x86_64/ARM64 compile the full workspace and test targets. macOS checks `fx_core` and `fx_platform`; it does not run the macFUSE mount layer. |
+| `fuzz.yml` | Weekly schedule or manual run | Runs four `cargo-fuzz` targets for bounded 60-second sessions. Crash inputs are uploaded as artifacts for 14 days when available. |
+| `release.yml` | Push a `v*` tag | Builds six CLI/GUI archives for Linux x86_64/ARM64, Windows x86_64/ARM64, macOS Intel and Apple silicon. Each archive has a SHA-256 checksum and is attached to a GitHub Release. |
 
-- `ci.yml` runs formatting, Clippy and the full workspace test suite on Linux; checks that the full workspace and its test targets compile on Windows; and checks `fx_core` and `fx_platform` on macOS. The macOS job does not build or run the macFUSE mount layer.
-- `fuzz.yml` runs each of the four `cargo-fuzz` targets for a bounded 60-second session every week. You can also start it manually from the repository's **Actions** tab. If fuzzing finds a crash, the workflow uploads the generated crash input as an artifact for 14 days.
-- `release.yml` runs when a `v*` tag is pushed. It builds the CLI and GUI for Linux x86_64 and ARM64, Windows x86_64 and ARM64, macOS Intel x86_64 and macOS Apple silicon arm64, then publishes six `.tar.gz` / `.zip` archives with SHA-256 checksums. Both Linux builds use Ubuntu 24.04 runners (glibc 2.39) so the two architectures share the same baseline; distributions with an older glibc may not run these binaries. A tag with a hyphen (for example `v1.0.0-rc.1`) is published as a pre-release. The workflow verifies that the tag version matches the workspace version in `Cargo.toml`.
+The fork's next candidate is `1.0.0-rc.2`; the corresponding tag is `v1.0.0-rc.2`. The `v` belongs to the Git tag, not the Cargo workspace version. The release workflow checks that both versions match and marks tags containing a hyphen as pre-releases. Do not reuse the already published `v1.0.0-rc.1` tag.
 
-The release archives include both programs and the documentation, but they are not installers. On macOS, the GUI is packaged as a basic Finder-launchable `.app` bundle; on Linux and Windows it is supplied as a regular executable alongside the CLI. Windows may require the Visual C++ Redistributable; WinFsp is needed only to mount. Linux needs FUSE 3 for mounting. macOS needs compatible macFUSE components for mounting. macOS binaries are not code-signed or notarized; Windows binaries are not Authenticode-signed. They do not access physical Xbox drives and cannot validate hardware behavior, console recognition, or the runtime installation of WinFsp/FUSE/macFUSE. A green workflow is not a substitute for the [physical-drive test plan](../PHYSICAL_DISK_TEST_PLAN.md).
+Both Linux release builds use Ubuntu 24.04 (glibc 2.39), so they may not run on distributions with older glibc. Windows executables are not Authenticode-signed; macOS binaries are not code-signed or notarized. Windows may require the Visual C++ Redistributable; WinFsp is needed only for mounting. Linux needs FUSE 3 for mounting, and macOS needs compatible macFUSE components. A successful build does not validate runtime mounting, physical-disk writes or console recognition. Follow the [physical-drive test plan](../PHYSICAL_DISK_TEST_PLAN.md).
 
 ## If something goes wrong
 
@@ -156,10 +154,4 @@ The release archives include both programs and the documentation, but they are n
 
 ## Built with
 
-Rust, with a few small crates: `chrono`, `sha2`, `lru`, `thiserror`, `getrandom` and `ctrlc` for the core and the
-command line tool. The window is built with [egui](https://github.com/emilk/egui) through `eframe`, with `egui_extras`
-and `rfd` for the table and the file dialogs. On Windows, mounting uses `windows-sys` and the
-[`winfsp`](https://crates.io/crates/winfsp) crate. On Linux and macOS, mounting goes through FUSE with the
-[`fuser`](https://crates.io/crates/fuser) crate, and `libc` and `plist` handle disk details there. On Linux the core
-also uses `libc` to ask the system to forget what it remembers of a drive, so that a check after writing reads what
-reached it. The fuzz targets use `libfuzzer-sys`, which isn't part of what is built for use.
+Rust, with a few focused crates: `jiff` for FATX timestamps, `sha2` for checksums, `lru`, `thiserror`, `getrandom` and `ctrlc` for the core and command line tool. The window is built with [egui](https://github.com/emilk/egui) through `eframe`, with `egui_extras` and `rfd` for the table and file dialogs. On Windows, mounting uses WinFsp; safe Windows API and Registry access uses `winsafe` and `winreg`, while `windows-sys` remains at the narrow FFI boundaries. On Linux and macOS, mounting goes through FUSE with [`fuser`](https://crates.io/crates/fuser); `rustix` provides safe system-call wrappers and `plist` handles disk details. On Linux the core also uses `rustix` to ask the system to forget what it remembers of a drive, so that a check after writing reads what reached it. The fuzz targets use `libfuzzer-sys`, which is not part of what is built for use.

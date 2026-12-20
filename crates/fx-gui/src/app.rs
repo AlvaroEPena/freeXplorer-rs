@@ -253,7 +253,7 @@ impl App {
     fn add_log(&mut self, text: impl AsRef<str>) {
         self.log.push_back(format!(
             "{}  {}",
-            chrono::Local::now().format("%H:%M:%S"),
+            jiff::ZonedDateTime::now().strftime("%H:%M:%S"),
             text.as_ref()
         ));
         while self.log.len() > 300 {

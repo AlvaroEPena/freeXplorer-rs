@@ -1,8 +1,8 @@
+// Raw Windows calls remain isolated in the few functions for which no safe wrapper exists.
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, Prefix};
@@ -11,15 +11,9 @@ use std::ptr::{null, null_mut};
 use fx_core::backup::DestinationInfo;
 use fx_core::device::Device;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
-use windows_sys::Win32::Storage::FileSystem::{
-    GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
-};
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Power::{PowerClearRequest, PowerCreateRequest, PowerSetRequest};
-use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcessToken, POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
-};
+use windows_sys::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
 
 use crate::DiskInfo;
 use crate::raw::open_raw;
@@ -28,10 +22,6 @@ const SHARE_ALL: u32 = 7;
 const IOCTL_DISK_GET_DRIVE_GEOMETRY_EX: u32 = 0x0007_00A0;
 const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
 const IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS: u32 = 0x0056_0000;
-const DRIVE_REMOVABLE: u32 = 2;
-const DRIVE_FIXED: u32 = 3;
-const DRIVE_REMOTE: u32 = 4;
-const FILE_SUPPORTS_SPARSE_FILES: u32 = 0x40;
 const MAX_DISKS: u32 = 32;
 
 fn physical_path(number: u32) -> String {
@@ -52,6 +42,7 @@ fn open_query(path: &str) -> Option<File> {
     OpenOptions::new().access_mode(0).share_mode(SHARE_ALL).open(path).ok()
 }
 
+#[allow(unsafe_code)]
 fn ioctl(file: &File, code: u32, input: &[u8], out_len: usize) -> Option<Vec<u8>> {
     let mut out = vec![0u8; out_len];
     let mut returned = 0u32;
@@ -149,17 +140,15 @@ fn to_wide(text: &str) -> Vec<u16> {
 
 fn disks_with_volumes() -> HashSet<u32> {
     let mut found = HashSet::new();
-    // SAFETY: no arguments
-    let mask = unsafe { GetLogicalDrives() };
+    let mask = winsafe::GetLogicalDrives();
     for i in 0..26u32 {
         if mask & (1 << i) == 0 {
             continue;
         }
         let letter = (b'A' + i as u8) as char;
-        let root = to_wide(&format!("{letter}:\\"));
-        // SAFETY: `root` is a nul terminated string that lives through the call
-        let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
-        if kind == DRIVE_REMOVABLE || kind == DRIVE_FIXED {
+        let root = format!("{letter}:\\");
+        let kind = winsafe::GetDriveType(Some(&root));
+        if kind == winsafe::co::DRIVE::REMOVABLE || kind == winsafe::co::DRIVE::FIXED {
             found.extend(disks_of_volume(&format!("{letter}:")));
         }
     }
@@ -240,24 +229,18 @@ pub fn open_disk(disk: &DiskInfo, writable: bool, allow_pc_disk: bool) -> io::Re
 }
 
 pub fn is_elevated() -> bool {
-    // SAFETY: the token handle is closed before returning and the output struct is the right size
-    unsafe {
-        let mut token: HANDLE = null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-            return false;
-        }
-        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
-        let mut returned = 0u32;
-        let ok = GetTokenInformation(
-            token,
-            TokenElevation,
-            (&mut elevation as *mut TOKEN_ELEVATION).cast::<c_void>(),
-            size_of::<TOKEN_ELEVATION>() as u32,
-            &mut returned,
-        );
-        CloseHandle(token);
-        ok != 0 && elevation.TokenIsElevated != 0
-    }
+    use winsafe::{self as w, co, prelude::*};
+
+    let Ok(token) = w::HPROCESS::GetCurrentProcess().OpenProcessToken(co::TOKEN::QUERY) else {
+        return false;
+    };
+    let Ok(info) = token.GetTokenInformation(co::TOKEN_INFORMATION_CLASS::Elevation) else {
+        return false;
+    };
+    let w::TokenInfo::Elevation(elevation) = info else {
+        return false;
+    };
+    elevation.TokenIsElevated()
 }
 
 pub fn destination_info(path: &Path) -> DestinationInfo {
@@ -274,44 +257,36 @@ pub fn destination_info(path: &Path) -> DestinationInfo {
         _ => return DestinationInfo::default(),
     };
 
-    let wide: Vec<u16> = std::ffi::OsStr::new(&root).encode_wide().chain(Some(0)).collect();
-    // SAFETY: `wide` is a nul terminated string that lives through every call below
-    unsafe {
-        let network = unc || GetDriveTypeW(wide.as_ptr()) == DRIVE_REMOTE;
+    let network = unc || winsafe::GetDriveType(Some(&root)) == winsafe::co::DRIVE::REMOTE;
 
-        let (mut available, mut total, mut free) = (0u64, 0u64, 0u64);
-        let free_bytes =
-            (GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, &mut total, &mut free) != 0).then_some(available);
+    let mut available = 0u64;
+    let free_bytes = winsafe::GetDiskFreeSpaceEx(Some(&root), Some(&mut available), None, None)
+        .ok()
+        .map(|()| available);
 
-        let mut name = [0u16; 64];
-        let (mut longest, mut flags) = (0u32, 0u32);
-        let known = GetVolumeInformationW(
-            wide.as_ptr(),
-            null_mut(),
-            0,
-            null_mut(),
-            &mut longest,
-            &mut flags,
-            name.as_mut_ptr(),
-            name.len() as u32,
-        ) != 0;
-        let file_system = if known {
-            String::from_utf16_lossy(&name[..name.iter().position(|&c| c == 0).unwrap_or(name.len())])
-        } else {
-            String::new()
-        };
+    let mut longest = 0u32;
+    let mut flags = winsafe::co::FILE_VOL::default();
+    let mut file_system = String::new();
+    let known = winsafe::GetVolumeInformation(
+        Some(&root),
+        None,
+        None,
+        Some(&mut longest),
+        Some(&mut flags),
+        Some(&mut file_system),
+    )
+    .is_ok();
 
-        DestinationInfo {
-            max_file_size: file_system
-                .to_ascii_uppercase()
-                .starts_with("FAT")
-                .then_some(u32::MAX as u64),
-            supports_sparse: known && flags & FILE_SUPPORTS_SPARSE_FILES != 0,
-            root,
-            free_bytes,
-            file_system,
-            network,
-        }
+    DestinationInfo {
+        max_file_size: file_system
+            .to_ascii_uppercase()
+            .starts_with("FAT")
+            .then_some(u32::MAX as u64),
+        supports_sparse: known && flags.contains(winsafe::co::FILE_VOL::SUPPORTS_SPARSE_FILES),
+        root,
+        free_bytes,
+        file_system,
+        network,
     }
 }
 
@@ -323,6 +298,7 @@ pub struct Awake {
 }
 
 impl Awake {
+    #[allow(unsafe_code)]
     pub fn new(reason: &str) -> Awake {
         let mut text = to_wide(reason);
         let context = REASON_CONTEXT {
@@ -346,6 +322,7 @@ impl Awake {
         awake
     }
 
+    #[allow(unsafe_code)]
     fn release(&mut self) {
         let handle = self.handle as HANDLE;
         if !handle.is_null() && handle != INVALID_HANDLE_VALUE {

@@ -48,7 +48,7 @@ pub fn open_disk(disk: &DiskInfo, writable: bool, allow_pc_disk: bool) -> io::Re
         |options| {
             // exclusive: the kernel refuses a write open of a disk that something else is using
             if writable {
-                options.custom_flags(libc::O_EXCL);
+                options.custom_flags(rustix::fs::OFlags::EXCL.bits() as i32);
             }
         },
     )?;

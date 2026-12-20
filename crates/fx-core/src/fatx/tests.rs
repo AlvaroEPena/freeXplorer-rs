@@ -794,33 +794,25 @@ fn read_only_volumes_refuse_changes() {
 
 #[test]
 fn timestamps_are_set_and_kept() {
-    use chrono::{Duration, Local, NaiveDate};
+    use jiff::{Timestamp, ToSpan, civil::date};
 
     let (device, mut volume) = create_default();
     let root = volume.root();
     let file = volume.create_file(root, "t").unwrap();
-    let age = Local::now().naive_local() - volume.info(file).created;
-    assert!(age < Duration::minutes(2) && age > Duration::minutes(-2), "{age}");
+    let age = Timestamp::now().as_second() - crate::fatx::time::to_unix_seconds(volume.info(file).created);
+    assert!((-120..=120).contains(&age), "timestamp age: {age} seconds");
 
-    let stamp = NaiveDate::from_ymd_opt(2012, 3, 4)
-        .unwrap()
-        .and_hms_opt(5, 6, 8)
-        .unwrap();
+    let stamp = date(2012, 3, 4).at(5, 6, 8, 0);
     volume
-        .set_times(
-            file,
-            Some(stamp),
-            Some(stamp + Duration::hours(1)),
-            Some(stamp + Duration::hours(2)),
-        )
+        .set_times(file, Some(stamp), Some(stamp + 1.hour()), Some(stamp + 2.hours()))
         .unwrap();
 
     let mut volume = reopen(&device, volume);
     let back = volume.resolve("t").unwrap();
     let info = volume.info(back);
     assert_eq!(info.created, stamp);
-    assert_eq!(info.modified, stamp + Duration::hours(1));
-    assert_eq!(info.accessed, stamp + Duration::hours(2));
+    assert_eq!(info.modified, stamp + 1.hour());
+    assert_eq!(info.accessed, stamp + 2.hours());
 }
 
 #[test]
@@ -867,7 +859,7 @@ fn a_16_bit_fat_works() {
 
 #[test]
 fn little_endian_volumes_work_too() {
-    use chrono::NaiveDate;
+    use jiff::civil::date;
 
     let (device, mut volume) = create(64 << 20, 0x20, Flavor::Xbox);
     let root = volume.root();
@@ -875,10 +867,7 @@ fn little_endian_volumes_work_too() {
     let file = volume.create_file(dir, "file.bin").unwrap();
     let data = random_bytes(123_456, 2);
     volume.write(file, 0, &data).unwrap();
-    let when = NaiveDate::from_ymd_opt(2004, 7, 8)
-        .unwrap()
-        .and_hms_opt(9, 10, 12)
-        .unwrap();
+    let when = date(2004, 7, 8).at(9, 10, 12, 0);
     volume.set_times(file, Some(when), Some(when), Some(when)).unwrap();
 
     let mut volume = reopen(&device, volume);
@@ -3212,7 +3201,7 @@ mod repairs {
 /// depend on where the volume happens to put things.
 mod undeleting {
     use super::*;
-    use chrono::{NaiveDate, NaiveDateTime};
+    use jiff::civil::{DateTime, date as civil_date};
 
     const CS: usize = 4096;
 
@@ -3245,14 +3234,11 @@ mod undeleting {
         }
     }
 
-    fn date(year: i32, month: u32, day: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(year, month, day)
-            .unwrap()
-            .and_hms_opt(12, 0, 0)
-            .unwrap()
+    fn date(year: i32, month: u32, day: u32) -> DateTime {
+        civil_date(year as i16, month as i8, day as i8).at(12, 0, 0, 0)
     }
 
-    fn modified_on(vol: &mut FatxVolume, id: NodeId, when: NaiveDateTime) {
+    fn modified_on(vol: &mut FatxVolume, id: NodeId, when: DateTime) {
         vol.nodes[id.0].modified = crate::fatx::time::encode(when, Flavor::Xbox360);
         vol.write_entry(id).unwrap();
     }

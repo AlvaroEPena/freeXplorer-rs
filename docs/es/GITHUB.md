@@ -131,8 +131,8 @@ Después de crear tu fork, puedes cambiarla por la dirección de tu fork, por ej
 
 ## 8. Publicar una versión y sus ejecutables
 
-Este fork utiliza un workflow que se activa al subir una etiqueta. La versión actual del workspace es `1.0.0-rc.1`;
-la etiqueta de Git correspondiente es `v1.0.0-rc.1`. La `v` forma parte de la etiqueta, no de la versión de los paquetes
+Este fork utiliza un workflow que se activa al subir una etiqueta. La versión actual del workspace es `1.0.0-rc.2`;
+la etiqueta de Git correspondiente es `v1.0.0-rc.2`. La `v` forma parte de la etiqueta, no de la versión de los paquetes
 Cargo.
 
 Después de incorporar los cambios de versión a `main`, crea y sube la etiqueta desde tu clon local:
@@ -140,8 +140,8 @@ Después de incorporar los cambios de versión a `main`, crea y sube la etiqueta
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v1.0.0-rc.1 -m "freeXplorer-rs 1.0.0-rc.1"
-git push origin v1.0.0-rc.1
+git tag -a v1.0.0-rc.2 -m "freeXplorer-rs 1.0.0-rc.2"
+git push origin v1.0.0-rc.2
 ```
 
 Al subir una etiqueta que comience con `v`, se inicia `.github/workflows/release.yml`. Compila ambos programas en modo
@@ -162,7 +162,7 @@ con icono y `Info.plist`. Junto a cada archivo se sube otro con su suma de compr
 Linux se compilan en Ubuntu 24.04 (glibc 2.39) para compartir una base coherente; las distribuciones Linux con una glibc
 más antigua podrían no ejecutar estos binarios.
 
-Una etiqueta que contenga un guion, como `v1.0.0-rc.1`, se publica automáticamente como **pre-release**. Una etiqueta
+Una etiqueta que contenga un guion, como `v1.0.0-rc.2`, se publica automáticamente como **pre-release**. Una etiqueta
 como `v1.0.0` se publica como una Release normal. Antes de compilar, el workflow comprueba que la versión del `Cargo.toml`
 raíz coincida con la etiqueta; antes de crear una nueva etiqueta, actualiza conjuntamente la versión del workspace, los
 requisitos de versión de las dependencias internas por ruta y `Cargo.lock`. Las etiquetas son identificadores inmutables
@@ -178,3 +178,7 @@ necesita FUSE 3 para montar. En macOS se necesita una instalación compatible de
 El workflow de Release requiere que GitHub Actions esté habilitado en el fork y que los ajustes de Actions del repositorio
 permitan a los workflows crear Releases. Utiliza el `GITHUB_TOKEN` proporcionado por GitHub con `contents: write`; no
 necesita un token personal ni secretos de firma.
+
+## Actualizar dependencias Rust
+
+Cuando cambies versiones o agregues/quites dependencias, ejecuta `cargo update`, revisa el diff de `Cargo.lock` y confirma ese archivo junto a los manifiestos. El workflow de Release utiliza `--locked`, así que fallará deliberadamente si el lockfile no está sincronizado. Después ejecuta `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo test --workspace` y `cargo clippy --workspace --all-targets -- -D warnings`.

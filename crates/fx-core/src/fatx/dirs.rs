@@ -1,6 +1,7 @@
 use super::cluster_map::ClusterMap;
 use super::name::{self, MAX_LENGTH, MAX_PATH_LENGTH};
 use super::node::{Attributes, Listing, Node, NodeId, NodeInfo};
+use super::time::DateTime;
 use super::volume::{ENTRY_SIZE, FatxVolume, MAX_ENTRIES_PER_DIRECTORY};
 use super::{Flavor, time};
 use crate::error::{Error, ErrorKind, Result};
@@ -256,9 +257,9 @@ impl FatxVolume {
     pub fn set_times(
         &mut self,
         id: NodeId,
-        created: Option<chrono::NaiveDateTime>,
-        modified: Option<chrono::NaiveDateTime>,
-        accessed: Option<chrono::NaiveDateTime>,
+        created: Option<DateTime>,
+        modified: Option<DateTime>,
+        accessed: Option<DateTime>,
     ) -> Result<()> {
         self.require_writable()?;
         self.require_live(id)?;

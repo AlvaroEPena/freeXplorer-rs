@@ -6,9 +6,8 @@
 
 use std::ffi::OsStr;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
-use chrono::NaiveDateTime;
 use fuser::{
     AccessFlags, BsdFileFlags, Errno, FileAttr, FileHandle, FileType, Filesystem, FopenFlags, Generation, INodeNo,
     LockOwner, OpenAccMode, OpenFlags, RenameFlags, ReplyAttr, ReplyCreate, ReplyData, ReplyDirectory, ReplyEmpty,
@@ -121,20 +120,15 @@ pub fn errno(err: &Error) -> Errno {
     }
 }
 
-fn to_system_time(local: NaiveDateTime) -> SystemTime {
-    let seconds = time::to_utc(local).and_utc().timestamp();
-    if seconds >= 0 {
-        UNIX_EPOCH + Duration::from_secs(seconds as u64)
-    } else {
-        UNIX_EPOCH - Duration::from_secs(seconds.unsigned_abs())
-    }
+fn to_system_time(local: time::DateTime) -> SystemTime {
+    time::to_system_time(local)
 }
 
-fn from_system_time(stamp: SystemTime) -> NaiveDateTime {
-    time::from_utc(chrono::DateTime::<chrono::Utc>::from(stamp).naive_utc())
+fn from_system_time(stamp: SystemTime) -> time::DateTime {
+    time::from_system_time(stamp)
 }
 
-fn resolve(when: TimeOrNow) -> NaiveDateTime {
+fn resolve(when: TimeOrNow) -> time::DateTime {
     match when {
         TimeOrNow::SpecificTime(t) => from_system_time(t),
         TimeOrNow::Now => from_system_time(SystemTime::now()),
@@ -581,10 +575,7 @@ mod tests {
 
     #[test]
     fn times_survive_the_trip() {
-        let when = chrono::NaiveDate::from_ymd_opt(2011, 6, 15)
-            .unwrap()
-            .and_hms_opt(12, 30, 0)
-            .unwrap();
+        let when = time::DateTime::constant(2011, 6, 15, 12, 30, 0, 0);
         assert_eq!(from_system_time(to_system_time(when)), when);
     }
 }

@@ -3,10 +3,10 @@
 //! the same things ahead of time, so what comes back is what to do about it and not the error
 //! of whichever step failed first.
 
-use std::ffi::CString;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+
+use rustix::fs::{Access, StatVfsMountFlags};
 
 use crate::MountPointCheck;
 
@@ -31,30 +31,18 @@ fn resolve_with(text: &str, home: Option<PathBuf>) -> Option<PathBuf> {
 
 pub fn check(text: &str) -> Option<MountPointCheck> {
     let folder = resolve(text)?;
-    // SAFETY: no arguments
-    let is_root = unsafe { libc::geteuid() } == 0;
+    let is_root = rustix::process::geteuid().is_root();
     Some(check_folder(&folder, is_root))
 }
 
 /// Can this user do these things with the folder?
-fn allowed(path: &Path, mode: libc::c_int) -> bool {
-    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
-    // SAFETY: nul terminated path
-    unsafe { libc::access(c_path.as_ptr(), mode) == 0 }
+fn allowed(path: &Path, access: Access) -> bool {
+    rustix::fs::access(path, access).is_ok()
 }
 
 #[cfg(target_os = "linux")]
 fn on_read_only_file_system(path: &Path) -> bool {
-    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
-        return false;
-    };
-    // SAFETY: nul terminated path, and a zeroed statvfs is a valid thing to hand over
-    unsafe {
-        let mut stats: libc::statvfs = std::mem::zeroed();
-        libc::statvfs(c_path.as_ptr(), &mut stats) == 0 && (stats.f_flag & libc::ST_RDONLY) != 0
-    }
+    rustix::fs::statvfs(path).is_ok_and(|stats| stats.f_flag.contains(StatVfsMountFlags::RDONLY))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -69,14 +57,13 @@ pub fn fuse_access_problem() -> Option<String> {
     if cfg!(target_os = "macos") {
         return None;
     }
-    // SAFETY: no arguments
-    if unsafe { libc::geteuid() } == 0 {
+    if rustix::process::geteuid().is_root() {
         return None;
     }
     let device = Path::new("/dev/fuse");
     // a missing one is the driver check's to report
     let meta = std::fs::metadata(device).ok()?;
-    if allowed(device, libc::R_OK | libc::W_OK) {
+    if allowed(device, Access::READ_OK | Access::WRITE_OK) {
         return None;
     }
     Some(format!(
@@ -129,7 +116,7 @@ fn check_folder(folder: &Path, is_root: bool) -> MountPointCheck {
                 }
                 Err(e) => result.problem = Some(format!("Can't read {shown}: {e}")),
             }
-            if result.problem.is_none() && !is_root && !allowed(folder, libc::W_OK | libc::X_OK) {
+            if result.problem.is_none() && !is_root && !allowed(folder, Access::WRITE_OK | Access::EXEC_OK) {
                 result.problem = Some(format!("No permission to mount on {shown}. {own_it}"));
             }
         }
@@ -144,7 +131,7 @@ fn check_folder(folder: &Path, is_root: bool) -> MountPointCheck {
                     "{} is a file, so {shown} can't be made inside it.",
                     ancestor.display()
                 ));
-            } else if !is_root && !allowed(ancestor, libc::W_OK | libc::X_OK) {
+            } else if !is_root && !allowed(ancestor, Access::WRITE_OK | Access::EXEC_OK) {
                 result.problem = Some(format!(
                     "No permission to make {shown}: {} isn't yours to write in. Make the folder first with: sudo mkdir -p {shown} && sudo chown $USER {shown}, or start the program with sudo.",
                     ancestor.display()
@@ -184,8 +171,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn is_root() -> bool {
-        // SAFETY: no arguments
-        unsafe { libc::geteuid() == 0 }
+        rustix::process::geteuid().is_root()
     }
 
     #[test]
@@ -259,8 +245,7 @@ mod tests {
 
     #[test]
     fn fuse_access_is_only_a_problem_when_dev_fuse_is_closed_to_this_user() {
-        // SAFETY: no arguments
-        let root = unsafe { libc::geteuid() } == 0;
+        let root = rustix::process::geteuid().is_root();
         match fuse_access_problem() {
             None => {}
             Some(why) => {
@@ -269,7 +254,7 @@ mod tests {
                     "root and macOS have nothing to say"
                 );
                 assert!(why.contains("/dev/fuse") && why.contains("sudo"), "{why}");
-                assert!(!allowed(Path::new("/dev/fuse"), libc::R_OK | libc::W_OK));
+                assert!(!allowed(Path::new("/dev/fuse"), Access::READ_OK | Access::WRITE_OK));
             }
         }
         if root {

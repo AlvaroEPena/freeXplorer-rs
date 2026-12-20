@@ -1,5 +1,6 @@
 //! The operating system specific parts: finding the disks that are connected, opening one raw,
 //! and a few small things a long job wants from the OS.
+#![deny(unsafe_code)]
 
 use std::io;
 use std::path::Path;

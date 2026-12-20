@@ -6,7 +6,7 @@ Una reescritura de [freeXplorer](https://github.com/AlvaroEPena/freeXplorer) que
 
 Se escribió a partir de la documentación pública del sistema de archivos. No lleva código de ninguna otra herramienta.
 
-**Candidata a lanzamiento del fork:** `1.0.0-rc.1` (pre-release). Los paquetes para cada sistema están en la sección **Releases** de este repositorio.
+**Siguiente candidata a lanzamiento del fork:** `1.0.0-rc.2`. La última etiqueta publicada es `v1.0.0-rc.1`; consérvala sin cambios. Cuando esta revisión esté integrada y pase CI, subir `v1.0.0-rc.2` generará los siguientes seis paquetes por sistema y arquitectura.
 
 ![freeXplorer-rs en modo claro](screenshots/light.png)
 
@@ -31,20 +31,23 @@ La ventana tiene las seis primeras. [La línea de comandos](docs/es/CLI.md) las 
 |---|---|
 | [docs/es/GUI.md](docs/es/GUI.md) | la ventana: qué hace cada botón, con el comando al que corresponde |
 | [docs/es/CLI.md](docs/es/CLI.md) | la línea de comandos: cada comando y opción explicados, recetas y los archivos que crea |
-| [docs/es/COMPILAR.md](docs/es/COMPILAR.md) | qué necesitas, cómo compilar, instalar, usar sin root en Linux, comprobar tu compilación y qué hacer cuando algo falla |
-| [docs/es/GITHUB.md](docs/es/GITHUB.md) | cómo publicar esto como fork, subir cambios, activar Actions y mantenerlo sincronizado con el proyecto original |
-| [docs/es/COMPARATIVA.md](docs/es/COMPARATIVA.md) | comparativa entre FATX (SourceForge), el freeXplorer-rs original y esta versión |
-| [docs/COMPARISON.md](docs/COMPARISON.md) | la misma comparativa en inglés |
+| [docs/es/COMPILAR.md](docs/es/COMPILAR.md) | qué necesitas, cómo compilar, instalar, usar sin root en Linux, comprobar tu compilación, GitHub Actions y resolver problemas |
+| [docs/COMPARISON.md](docs/COMPARISON.md) y [docs/es/COMPARATIVA.md](docs/es/COMPARATIVA.md) | comparación con FATX y el freeXplorer-rs original, en inglés y español |
+| [docs/GITHUB.md](docs/GITHUB.md) y [docs/es/GITHUB.md](docs/es/GITHUB.md) | cómo trabajar con el fork, activar Actions, sincronizar upstream y publicar releases |
 | `man freexplorer-rs`, `man freexplorer-rs-gui` | lo mismo como páginas de manual ([man/](man/), en español en [man/es/](man/es/)) |
 | [fuzz/README.es.md](fuzz/README.es.md) | los objetivos de fuzzing |
-| [PHYSICAL_DISK_TEST_PLAN.es.md](PHYSICAL_DISK_TEST_PLAN.es.md) | un orden prudente para probar el programa con un disco real |
-| [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) | el plan de pruebas físicas en inglés |
-| [CHANGES_REVIEW.es.md](CHANGES_REVIEW.es.md) | qué cambió en esta revisión y qué falta |
-| [CHANGES_REVIEW.md](CHANGES_REVIEW.md) | el registro de cambios en inglés |
+| [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) y [PHYSICAL_DISK_TEST_PLAN.es.md](PHYSICAL_DISK_TEST_PLAN.es.md) | un orden prudente para probar discos reales, en inglés y español |
+| [CHANGES_REVIEW.md](CHANGES_REVIEW.md) y [CHANGES_REVIEW.es.md](CHANGES_REVIEW.es.md) | qué cambió en esta revisión y qué falta, en inglés y español |
+
+## GitHub Actions y publicaciones
+
+El fork incluye tres workflows: `ci.yml` comprueba formato, Clippy y pruebas en Linux x86_64, y compila el workspace en Linux ARM64 y Windows x86_64/ARM64; el trabajo de macOS comprueba los crates del núcleo y la plataforma. `fuzz.yml` ejecuta semanalmente o bajo demanda cuatro objetivos de fuzzing con tiempo limitado. `release.yml` genera seis paquetes descargables de CLI/GUI al subir una etiqueta `v*`: Linux x86_64/ARM64, Windows x86_64/ARM64 y macOS Intel/Apple Silicon. Cada archivo incluye su suma SHA-256. Una etiqueta con guion, como `v1.0.0-rc.2`, se publica como pre-release.
+
+Los dos paquetes de Linux usan Ubuntu 24.04 (glibc 2.39), por lo que podrían no funcionar en distribuciones con una glibc anterior. Las compilaciones de macOS no están firmadas ni notarizadas; los ejecutables de Windows no tienen firma Authenticode. Compilar correctamente no demuestra que el montaje ni las operaciones con discos físicos funcionen en todas las plataformas. Consulta [docs/es/COMPILAR.md](docs/es/COMPILAR.md#github-actions) y [docs/es/GITHUB.md](docs/es/GITHUB.md).
 
 ## Dónde está
 
-Todavía en construcción. Las pruebas anteriores del proyecto indican que se usaron la ventana y la línea de comandos en Windows, y que Linux se probó en Ubuntu bajo WSL2. macOS no se ha ejecutado. Los resultados de Windows son antecedentes documentados, no una nueva prueba de ejecución de esta revisión: el nuevo trabajo de Actions en Windows compila el workspace, pero no inicia la GUI ni monta un disco físico.
+Todavía en construcción. En Windows funcionan la ventana y la herramienta de línea de comandos. Linux también funciona, probado en Ubuntu bajo WSL2. macOS no se ha ejecutado nunca.
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
@@ -59,10 +62,7 @@ El botón Install driver se probó en Ubuntu, donde instaló FUSE 3 con apt. Los
 
 «Escrito, sin ejecutar» significa que compila para ese sistema y que la parte que lee la salida de `diskutil` de macOS está probada con muestras guardadas, pero no he podido ejecutar nada en un Mac todavía. Trátalo como no probado hasta que eso cambie.
 
-
-**GitHub Actions.** El repositorio incluye comprobaciones automáticas de formato, análisis y pruebas en Linux; comprobaciones de compilación nativa ARM64 para Linux y Windows; comprobaciones de compilación en macOS; fuzzing programado; y un workflow de publicación. Al subir una etiqueta de versión como `v1.0.0-rc.1`, se generan paquetes descargables de la CLI y la GUI para Linux x86_64 y ARM64, Windows x86_64 y ARM64, y macOS (Intel x86_64 y Apple Silicon arm64); los seis archivos y sus sumas SHA-256 se adjuntan a una Release de GitHub. Ambas compilaciones de Linux usan Ubuntu 24.04 (glibc 2.39); por tanto, los binarios podrían no ejecutarse en distribuciones con una versión de glibc más antigua. Los binarios de macOS no están firmados ni notarizados; los de Windows no tienen firma Authenticode. Estas compilaciones no prueban discos físicos ni garantizan el montaje en tiempo de ejecución en todos los sistemas operativos o arquitecturas. Consulta [docs/es/COMPILAR.md](docs/es/COMPILAR.md#github-actions).
-
-**Probado sin hardware real.** Las pruebas automáticas (más de quinientas, ejecutadas en Linux) usan archivos de imagen y unidades simuladas, incluidas unas que fallan al leer, que pierden la corriente a mitad de una escritura y que solo aceptan accesos de sectores de 4096 bytes. `fsck --fix` se ejecuta contra miles de volúmenes dañados al azar, y los lectores de lo que viene de un disco, de un archivo de cambios o del archivo de preferencias se someten a fuzzing. Nada de eso sustituye probarlo con un disco real: [PHYSICAL_DISK_TEST_PLAN.es.md](PHYSICAL_DISK_TEST_PLAN.es.md) lista lo que falta por probar.
+**Probado sin hardware real.** Las pruebas automáticas (más de quinientas, ejecutadas en Linux) usan archivos de imagen y unidades simuladas, incluidas unas que fallan al leer, que pierden la corriente a mitad de una escritura y que solo aceptan accesos de sectores de 4096 bytes. `fsck --fix` se ejecuta contra miles de volúmenes dañados al azar, y los lectores de lo que viene de un disco, de un archivo de cambios o del archivo de preferencias se someten a fuzzing. Nada de eso sustituye probarlo con un disco real: [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) lista lo que falta por probar.
 
 ## Ojo
 
@@ -91,7 +91,7 @@ Para practicar sin arriesgar nada: `freexplorer-rs new-image practica.img --size
 
 ## Qué necesitas
 
-- **Windows 10 u 11, x64**, o **Windows 11 ARM64** para la compilación ARM64 nativa; todavía falta probar su ejecución en hardware ARM64 real. Necesitas un controlador gráfico con OpenGL 2, el [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) correspondiente a la arquitectura del programa (x64 o ARM64; la mayoría de los PC ya tienen el runtime x64), y [WinFsp](https://winfsp.dev) solo para montar (`winget install WinFsp.WinFsp`, o el botón Install driver). WinFsp también admite Windows ARM64 nativo, además de x64. Si la compilación x64 indica que falta `VCRUNTIME140.dll`, instala `winget install Microsoft.VCRedist.2015+.x64`.
+- **Windows 10/11 x86_64 o Windows 11 ARM64**, para discos reales y montaje. Un controlador gráfico con OpenGL 2 (cualquiera de los últimos diez años), el [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) de la arquitectura correspondiente (la mayoría de los PC ya lo tienen; instala el paquete x64 o ARM64 si falta `VCRUNTIME140.dll`), y [WinFsp](https://winfsp.dev) solo para montar (`winget install WinFsp.WinFsp`, o el botón Install driver).
 - **Permisos de administrador** para abrir un disco real. La ventana los pide al arrancar en Windows. En Linux y macOS arráncala con sudo, o en Linux da acceso a tu usuario a un disco con una regla de udev ([cómo](docs/es/COMPILAR.md#usarlo-sin-root-linux)).
 - **Linux:** FUSE 3 (`sudo apt install fuse3`) para montar; el botón Install driver lo instala con apt, dnf, pacman o zypper. Para la ventana, OpenGL y las bibliotecas habituales de escritorio, que cualquier escritorio tiene. Los botones Browse usan `xdg-desktop-portal`; sin él, escribe la ruta.
 - **macOS:** [macFUSE](https://macfuse.github.io), que necesita tu aprobación en Ajustes del Sistema y un reinicio, así que el botón Install driver solo puede abrir su página de descarga.

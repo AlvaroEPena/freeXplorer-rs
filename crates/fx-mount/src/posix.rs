@@ -240,15 +240,11 @@ pub fn mount_with(
     // when root made the folder under sudo, hand it to the person who asked
     #[cfg(unix)]
     if !existed && let Some(owner) = sudo_owner() {
-        use std::os::unix::ffi::OsStrExt;
-        if let Ok(c_path) = std::ffi::CString::new(folder.as_os_str().as_bytes()) {
-            // SAFETY: nul terminated path
-            unsafe { libc::chown(c_path.as_ptr(), owner.0, owner.1) };
-        }
+        // a refusal is no reason to stop, the folder just stays root's
+        let _ = std::os::unix::fs::chown(&folder, Some(owner.0), Some(owner.1));
     }
 
-    // SAFETY: no arguments
-    let (running_uid, running_gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+    let (running_uid, running_gid) = (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw());
     let (fuse_options, acl) = parse_fuse_options(&extra.fuse_options)?;
     let volume = Arc::new(Mutex::new(volume));
     let filesystem = FatxFuse::new(
@@ -294,7 +290,7 @@ pub fn mount_with(
 }
 
 /// The user and group behind a sudo, if this is one.
-fn sudo_owner() -> Option<(libc::uid_t, libc::gid_t)> {
+fn sudo_owner() -> Option<(u32, u32)> {
     let uid = std::env::var("SUDO_UID").ok()?.parse().ok()?;
     let gid = std::env::var("SUDO_GID").ok()?.parse().ok()?;
     Some((uid, gid))

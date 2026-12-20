@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
 
 permissions:
   contents: read
@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: |
           tag_version="${RELEASE_VERSION#v}"
-          cargo_version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)"
+          cargo_version="$(tr -d '\r' < Cargo.toml | sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"$/\1/p' | head -n 1)"
           if [ -z "$cargo_version" ]; then
             echo "Could not read [workspace.package].version from Cargo.toml" >&2
             exit 1
@@ -98,17 +98,22 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          # The Windows ARM64 hosted image already includes LLVM. Install it on
-          # images where it is not preinstalled, then pass its directory to bindgen.
-          $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
-          if (-not $clang) {
-            choco install llvm --yes --no-progress
-            $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
+          function Find-Clang {
+            $cmd = Get-Command clang.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            $fallback = 'C:\Program Files\LLVM\bin\clang.exe'
+            if (Test-Path $fallback) { return $fallback }
+            return $null
           }
-          if (-not $clang) {
+          $clangPath = Find-Clang
+          if (-not $clangPath) {
+            choco install llvm --yes --no-progress
+            $clangPath = Find-Clang
+          }
+          if (-not $clangPath) {
             throw "clang.exe was not found after checking/installing LLVM"
           }
-          $llvmBin = Split-Path -Parent $clang.Source
+          $llvmBin = Split-Path -Parent $clangPath
           "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Install macFUSE build dependency
@@ -116,7 +121,8 @@ jobs:
         run: |
           brew install pkgconf
           brew install --cask macfuse
-          echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig:${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          echo "PKG_CONFIG_PATH=${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
           pkg-config --modversion fuse
 
       - name: Install Rust stable
@@ -194,7 +200,7 @@ jobs:
           cp -R docs man packaging screenshots "${package_root}/"
 
           tar -C dist -czf "dist/${package}.tar.gz" "${package}"
-          shasum -a 256 "dist/${package}.tar.gz" > "dist/${package}.tar.gz.sha256"
+          (cd dist && shasum -a 256 "${package}.tar.gz" > "${package}.tar.gz.sha256")
 
       - name: Package release archive (Windows)
         if: runner.os == 'Windows'
@@ -215,7 +221,7 @@ jobs:
           $archive = "dist\$package.zip"
           Compress-Archive -Path $packageRoot -DestinationPath $archive -CompressionLevel Optimal
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
-          "$hash  ${package}.zip" | Set-Content -Path "${archive}.sha256" -NoNewline
+          "$hash  ${package}.zip" | Set-Content -Path "${archive}.sha256" -Encoding utf8
 
       - name: Upload release package
         uses: actions/upload-artifact@v7

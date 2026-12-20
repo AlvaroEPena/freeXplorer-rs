@@ -6,7 +6,7 @@ Este documento no certifica el programa para cualquier disco, adaptador USB/SATA
 
 ## Lo que sí y lo que no se ha probado
 
-El README del proyecto informa que las operaciones de lectura y escritura de archivos se probaron en un disco Xbox 360 real tanto en Windows como en Linux. Para Linux describe el acceso directo y un montaje FUSE de lectura y escritura. También indica que las copias de seguridad, el formateo y la restauración solo se probaron con imágenes y discos virtuales, y que no se ha probado en una consola un disco creado por el programa. Son informes de pruebas anteriores del proyecto; no se repitieron en esta revisión y no sustituyen la validación con tu propio disco, adaptador y sistema operativo.
+El README de este proyecto declara que se probaron operaciones de lectura y escritura de archivos en un disco Xbox 360 real bajo Linux, tanto mediante acceso directo como mediante un montaje FUSE de lectura/escritura. También declara que las operaciones de copia de seguridad, formato y restauración se probaron solamente con imágenes y discos virtuales, y que no se probó en una consola un disco creado por el programa. Estas pruebas previas no sustituyen una validación con tu unidad, adaptador y sistema operativo.
 
 Además, para esta versión se ejecutaron en Linux, con imágenes y dispositivos simulados (nunca con un disco físico):
 
@@ -17,7 +17,7 @@ Además, para esta versión se ejecutaron en Linux, con imágenes y dispositivos
 - Fuzzing (`fuzz/`) del escáner de particiones, de la apertura, lectura, comprobación, búsqueda de borrados y reparación de un volumen, del lector de `.fxdiff` y del de preferencias: cientos de miles de ejecuciones, que encontraron y permitieron corregir un bucle en `recover` ante carpetas que se apuntan a sí mismas.
 - La compilación de `fx-core` y `fx-platform` para Windows (`x86_64-pc-windows-msvc`) y macOS (`aarch64-apple-darwin`). El módulo de montaje (WinFsp y macFUSE) y los programas que dependen de él no se compilaron para esos sistemas.
 
-Las comprobaciones anteriores no se repitieron en esta revisión con discos que tengan sectores realmente defectuosos o una desconexión física, ni ejecutando la versión actual en Windows o macOS. El uso de Windows mencionado antes es un informe histórico de pruebas del proyecto, no un resultado del nuevo trabajo de GitHub Actions.
+Nada de lo anterior se probó con discos con sectores realmente defectuosos, con una desconexión física, ni en Windows o macOS en ejecución. Los workflows de GitHub Actions del fork ahora intentan compilaciones completas de Release para seis combinaciones de sistema y arquitectura, pero una compilación correcta tampoco demuestra que el montaje funcione en ejecución ni que las operaciones con discos físicos sean seguras.
 
 ## Antes de conectar o modificar el disco
 
@@ -91,4 +91,4 @@ cargo clippy --workspace --all-targets -- -D warnings
 FX_REPAIR_SEEDS=20000 cargo test -p fx_core random_damage   # opcional: muchos más volúmenes dañados al azar
 ```
 
-El fuzzing (`fuzz/README.es.md`) y la guía completa de compilación (`docs/es/COMPILAR.md`) están aparte. Estas comprobaciones de software son necesarias, pero no reemplazan las pruebas de hardware descritas arriba.
+El fuzzing (`fuzz/README.md`) y la guía completa de compilación (`docs/BUILDING.md`) están aparte. Estas comprobaciones de software son necesarias, pero no reemplazan las pruebas de hardware descritas arriba.

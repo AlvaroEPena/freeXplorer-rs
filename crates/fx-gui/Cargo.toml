@@ -8,22 +8,22 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-chrono = "0.4.45"
+jiff = { version = "1.1.1", features = ["tz-system"] }
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "links", "wayland", "x11", "glow"] }
 egui_extras = "0.37.0"
-freexplorer-rs = { version = "1.0.0-rc.1", path = "../fx-cli" }
-fx_core = { version = "1.0.0-rc.1", path = "../fx-core" }
-fx_mount = { version = "1.0.0-rc.1", path = "../fx-mount" }
-fx_platform = { version = "1.0.0-rc.1", path = "../fx-platform" }
-rfd = "0.17.2"
+freexplorer-rs = { version = "1.0.0-rc.2", path = "../fx-cli" }
+fx_core = { version = "1.0.0-rc.2", path = "../fx-core" }
+fx_mount = { version = "1.0.0-rc.2", path = "../fx-mount" }
+fx_platform = { version = "1.0.0-rc.2", path = "../fx-platform" }
+rfd = "0.18.0"
 
 [dev-dependencies]
 tempfile = "3.27.0"
 
 [target."cfg(windows)".dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell"] }
+winsafe = { version = "0.0.29", features = ["kernel", "shell"] }
 
 [target."cfg(windows)".build-dependencies]
-winfsp = { version = "0.13.1", default-features = false, features = ["delayload"] }
+winfsp = { version = "0.13.3", default-features = false, features = ["delayload"] }
 winresource = "0.1.34"
 

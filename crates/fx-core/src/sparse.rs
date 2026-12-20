@@ -1,6 +1,5 @@
 //! Sparse files: a stretch of zeros that isn't stored. Backups of mostly empty drives
 //! depend on this to stay small.
-
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -8,6 +7,7 @@ use std::path::Path;
 /// Tells the file system not to allocate the zeros of a big empty image. Quietly does
 /// nothing where that isn't needed or isn't possible, the image just takes real space there.
 #[cfg(windows)]
+#[allow(unsafe_code)]
 pub fn mark(file: &File) -> bool {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::System::IO::DeviceIoControl;
@@ -37,6 +37,7 @@ pub fn mark(_file: &File) -> bool {
 
 /// What the file really takes on disk, which for a sparse file is far less than its length.
 #[cfg(windows)]
+#[allow(unsafe_code)]
 pub fn size_on_disk(path: &Path) -> io::Result<u64> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{GetLastError, NO_ERROR};

@@ -1,5 +1,6 @@
 //! The `freexplorer-rs` command line tool. Kept as a library with a thin main so the tests can run
 //! whole commands in-process and read what they print.
+#![forbid(unsafe_code)]
 
 use std::fmt;
 use std::io::{self, BufRead, Write};

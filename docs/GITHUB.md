@@ -131,16 +131,16 @@ After creating your fork, you may change this to your fork's URL, for example `h
 
 ## 8. Publish a version and its binaries
 
-This fork uses a tag-triggered workflow. The workspace version is currently `1.0.0-rc.1`; the matching Git tag is
-`v1.0.0-rc.1`. The `v` is part of the Git tag, not the Cargo package version.
+This fork uses a tag-triggered workflow. The workspace version is currently `1.0.0-rc.2`; the matching Git tag is
+`v1.0.0-rc.2`. The `v` is part of the Git tag, not the Cargo package version.
 
 After the version changes have been merged into `main`, create and push the tag from your local clone:
 
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v1.0.0-rc.1 -m "freeXplorer-rs 1.0.0-rc.1"
-git push origin v1.0.0-rc.1
+git tag -a v1.0.0-rc.2 -m "freeXplorer-rs 1.0.0-rc.2"
+git push origin v1.0.0-rc.2
 ```
 
 Pushing a tag that begins with `v` starts `.github/workflows/release.yml`. It builds both programs in release mode on
@@ -159,7 +159,7 @@ Each archive includes the license, third-party notices, both README languages, d
 files. Linux also includes the desktop icon; macOS includes a basic `.app` bundle for the GUI, with an icon and `Info.plist`. A `.sha256` checksum file is uploaded alongside each archive. Both Linux architectures are built on Ubuntu 24.04 (glibc 2.39) so
 that they share a consistent baseline; Linux distributions with an older glibc may not run these binaries.
 
-A tag containing a hyphen, such as `v1.0.0-rc.1`, is automatically published as a **pre-release**. A tag such as
+A tag containing a hyphen, such as `v1.0.0-rc.2`, is automatically published as a **pre-release**. A tag such as
 `v1.0.0` is published as a regular release. The workflow checks that the version in the root `Cargo.toml` matches the
 tag before building; update the workspace version, the internal path-dependency version requirements and `Cargo.lock`
 together before creating a new tag. Tags are immutable release identifiers: use a new version for another build instead
@@ -175,3 +175,7 @@ and the platform validation limits.
 The release workflow requires GitHub Actions to be enabled on the fork and the repository's Actions settings to permit
 workflows to create releases. It uses the repository-provided `GITHUB_TOKEN` with `contents: write`; no personal access
 token or stored signing secret is required.
+
+## Updating Rust dependencies
+
+When changing dependency versions or adding/removing dependencies, run `cargo update`, review the `Cargo.lock` diff, and commit it together with the manifests. The Release workflow uses `--locked`, so it intentionally fails when the lockfile is out of sync. Then run `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo test --workspace`, and `cargo clippy --workspace --all-targets -- -D warnings`.

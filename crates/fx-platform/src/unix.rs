@@ -8,8 +8,7 @@ use fx_core::backup::DestinationInfo;
 use crate::fsinfo;
 
 pub fn is_root() -> bool {
-    // SAFETY: no arguments, can't fail
-    unsafe { libc::geteuid() == 0 }
+    rustix::process::geteuid().is_root()
 }
 
 /// The closest folder to this path that exists, which is where the room can be asked about.
@@ -25,16 +24,8 @@ fn existing_ancestor(path: &Path) -> PathBuf {
 }
 
 fn free_bytes(path: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: a zeroed statvfs is a valid value for the call to fill in, and the path is nul terminated
-    unsafe {
-        let mut stats: libc::statvfs = std::mem::zeroed();
-        if libc::statvfs(c_path.as_ptr(), &mut stats) != 0 {
-            return None;
-        }
-        Some(stats.f_bavail as u64 * stats.f_frsize as u64)
-    }
+    let stats = rustix::fs::statvfs(path).ok()?;
+    Some(stats.f_bavail * stats.f_frsize)
 }
 
 /// The file system a path is on, and where it is mounted.
@@ -49,22 +40,36 @@ fn file_system(path: &Path) -> Option<(String, String)> {
         .map(|m| (m.fs_type, m.mount_point))
 }
 
+/// One line of what `mount` prints on macOS, such as
+/// `/dev/disk3s1 on /System/Volumes/Data (apfs, local, journaled)`: the file system and where it is
+/// mounted.
+#[cfg(any(target_os = "macos", test))]
+fn parse_mount_line(line: &str) -> Option<(String, String)> {
+    let (_, rest) = line.trim_end().split_once(" on ")?;
+    // the options group has to be closed, or the line was cut
+    let rest = rest.strip_suffix(')')?;
+    let options = rest.rfind(" (")?;
+    let mount_point = rest[..options].to_string();
+    let fs_type = rest[options + 2..].split(',').next()?.trim().to_string();
+    (!fs_type.is_empty() && !mount_point.is_empty()).then_some((fs_type, mount_point))
+}
+
+/// The one of these mounts that the path is on: the one mounted deepest that holds it.
+#[cfg(any(target_os = "macos", test))]
+fn deepest_mount(mounts: &[(String, String)], full: &Path) -> Option<(String, String)> {
+    mounts
+        .iter()
+        .filter(|(_, mount_point)| full.starts_with(mount_point))
+        .max_by_key(|(_, mount_point)| mount_point.len())
+        .cloned()
+}
+
 #[cfg(target_os = "macos")]
 fn file_system(path: &Path) -> Option<(String, String)> {
-    use std::os::unix::ffi::OsStrExt;
-    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    // SAFETY: a zeroed statfs is a valid value for the call to fill in, and the path is nul terminated
-    unsafe {
-        let mut stats: libc::statfs = std::mem::zeroed();
-        if libc::statfs(c_path.as_ptr(), &mut stats) != 0 {
-            return None;
-        }
-        let name = |raw: &[libc::c_char]| {
-            let bytes: Vec<u8> = raw.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
-            String::from_utf8_lossy(&bytes).into_owned()
-        };
-        Some((name(&stats.f_fstypename), name(&stats.f_mntonname)))
-    }
+    let output = Command::new("/sbin/mount").output().ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mounts: Vec<(String, String)> = text.lines().filter_map(parse_mount_line).collect();
+    deepest_mount(&mounts, &std::fs::canonicalize(path).ok()?)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -127,5 +132,48 @@ impl Drop for Awake {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_of_mount_gives_the_file_system_and_where_it_is() {
+        assert_eq!(
+            parse_mount_line("/dev/disk3s1 on /System/Volumes/Data (apfs, local, journaled, nobrowse)"),
+            Some(("apfs".to_string(), "/System/Volumes/Data".to_string()))
+        );
+        assert_eq!(
+            parse_mount_line("/dev/disk4s1 on /Volumes/XBOX 360 (exfat, local, nodev, nosuid)"),
+            Some(("exfat".to_string(), "/Volumes/XBOX 360".to_string()))
+        );
+        // a mount point with " (" in it is still found by the last group
+        assert_eq!(
+            parse_mount_line("/dev/disk5 on /Volumes/Backup (old) (msdos, local)"),
+            Some(("msdos".to_string(), "/Volumes/Backup (old)".to_string()))
+        );
+        assert_eq!(
+            parse_mount_line("map auto_home on /System/Volumes/Data/home (autofs"),
+            None
+        );
+        assert_eq!(parse_mount_line("not a mount line"), None);
+    }
+
+    #[test]
+    fn the_mount_a_path_is_on_is_the_deepest_one_that_holds_it() {
+        let mounts: Vec<(String, String)> = [
+            "/dev/disk1s1 on / (apfs, local)",
+            "/dev/disk3s1 on /Volumes (apfs, local)",
+            "/dev/disk4s1 on /Volumes/XBOX (exfat, local)",
+        ]
+        .iter()
+        .filter_map(|line| parse_mount_line(line))
+        .collect();
+        let on = |path: &str| deepest_mount(&mounts, Path::new(path)).map(|(fs, at)| format!("{fs} {at}"));
+        assert_eq!(on("/Volumes/XBOX/Content").as_deref(), Some("exfat /Volumes/XBOX"));
+        assert_eq!(on("/Volumes/Other/file").as_deref(), Some("apfs /Volumes"));
+        assert_eq!(on("/Users/me").as_deref(), Some("apfs /"));
     }
 }

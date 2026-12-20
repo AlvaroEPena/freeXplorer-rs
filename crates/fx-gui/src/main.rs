@@ -1,3 +1,4 @@
+#![deny(unsafe_code)]
 // no console window behind the program in release builds
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -44,24 +45,11 @@ fn icon() -> egui::IconData {
 /// the window then runs as it is and can still open image files.
 #[cfg(windows)]
 fn relaunch_elevated() -> bool {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use winsafe::{self as w, co, prelude::*};
 
     let Ok(exe) = std::env::current_exe() else { return false };
-    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-    let verb = wide("runas".as_ref());
-    let file = wide(exe.as_os_str());
-    // SAFETY: all strings are nul terminated and live through the call
-    let result = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb.as_ptr(),
-            file.as_ptr(),
-            std::ptr::null(),
-            std::ptr::null(),
-            1,
-        )
-    };
-    // anything over 32 means it started
-    result as usize > 32
+    let file = exe.to_string_lossy();
+    w::HWND::NULL
+        .ShellExecute("runas", &file, None, None, co::SW::SHOW)
+        .is_ok()
 }

@@ -38,7 +38,7 @@ Three tools for working with Xbox 360 (FATX/XTAF) drives from a PC, side by side
 | Installation | build with CMake; `INSTALL` and manual packages | one executable per program, no installer | same, with a per-OS installation guide |
 | Systems | Linux with FUSE 3 (`FindFUSE3.cmake`); Windows and macOS ❔ | Windows and Linux; macOS written but not run | Windows and Linux; macOS written but not run (same as original) |
 | Mounting | FUSE | WinFsp (Windows), FUSE (Linux), macFUSE (macOS) | same as original |
-| Documentation | `README`, `INSTALL`, 6 manual pages | `README` | `README`, CLI, GUI and build guides, 2 manual pages, physical-drive test plan, change log, all in English and Spanish |
+| Documentation | `README`, `INSTALL`, 6 manual pages | `README` | `README`, CLI, GUI, build and GitHub guides, comparison, 2 manual pages, physical-drive test plan and change log, in English and Spanish |
 
 ## 2. Features by area
 
@@ -165,8 +165,8 @@ Three tools for working with Xbox 360 (FATX/XTAF) drives from a PC, side by side
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| Tests | ✅ unit and integration (`tests/`: context, device, disk map, entries, partition, FUSE...) | ✅ (`cargo test` in README; count ❔) | ✅ 524 (core 323, CLI 96, mount 31, platform 28, GUI 46) |
-| Memory and concurrency analysis | ✅ coverage, dead code, sanitizers, memcheck, helgrind, drd | mostly n/a (Rust, some `unsafe`) | mostly n/a (Rust, about 34 `unsafe` uses not checked with `miri`) |
+| Tests | ✅ unit and integration (`tests/`: context, device, disk map, entries, partition, FUSE...) | ✅ (`cargo test` in README; count ❔) | ✅ 526 (core 323, CLI 96, mount 31, platform 30, GUI 46) |
+| Memory and concurrency analysis | ✅ coverage, dead code, sanitizers, memcheck, helgrind, drd | mostly n/a (Rust) | mostly n/a (Rust; no `unsafe` on Linux/macOS is compiler-enforced; 10 explicit Windows FFI `unsafe` expressions remain isolated) |
 | Fuzzing | ❔ | ❔ | ✅ `cargo-fuzz`: scanner, volume (including repair), changes reader and preferences; found and fixed a real loop |
 | Simulated failing drive / power loss | ❔ | ❔ | ✅ |
 | Simulated 4096-byte sectors | ❔ | ❔ | ✅ |
@@ -182,7 +182,7 @@ These are explicit gaps; they avoid implying that this version covers everything
 4. **Disable FAT checking** in `fsck` (`-f`), useful when the FAT itself is damaged and the user wants to inspect the rest.
 5. **Answer yes or no to every format prompt** (`mkfs -y` and `-n`): this version has `--yes` and typed confirmation, but no `-n` equivalent.
 6. **Combined exit codes** using sums (8 operational, 16 usage), which let scripts distinguish causes.
-7. **Memory-quality checks** (valgrind, helgrind, drd, sanitizers). Most do not apply to Rust, but this project has around 34 `unsafe` occurrences (system calls and WinFsp/FUSE FFI, mainly in `fx-mount` and `fx-platform`) that have not been checked with `miri` or sanitizers.
+7. **Memory-quality checks** (valgrind, helgrind, drd, sanitizers). Most do not apply to Rust, but this project has 10 explicit Windows FFI `unsafe` expressions, isolated in Windows-specific modules and not checked with sanitizers.
 
 ## 4. What this version has that the other two do not document
 
@@ -241,7 +241,7 @@ These are **my suggestions**, not commitments or decisions already made. They ar
 | **Directory hash manifests** (create and verify a SHA-256 list for a drive folder) | detect silent corruption in games and saves over time | low-medium |
 | **Recognize content** (game name from Title ID; STFS packages: title, type, size, thumbnail) | show “Halo 3” instead of `4D5307E6`, and select what to copy or delete | medium; requires reading package formats without third-party code |
 | **Drive health** (read SMART and warn before operating on a failing drive) | decide to make a tolerant backup before it is too late | low-medium; depends on OS and adapter |
-| **Packages and releases** (AUR, `.deb`, Windows installer, signed binaries with checksums, continuous integration) | avoid requiring users to build it themselves | low, but ongoing |
+| **System packages and installers** (AUR, `.deb`, Windows installer and signed binaries; this fork already has CI, six-platform release archives and SHA-256 checksums) | avoid requiring users to build it themselves | low, but ongoing |
 | **GUI translation** (the window is currently English-only) | reach more users | low-medium |
 | **Parallel scanning** (FATX TODO item) | speed up scans of drives with many folders | medium |
 | **Defragmentation** (FATX's `defrag.fatx` TODO) | improve reads on heavily used drives | high; limited benefit on modern drives |

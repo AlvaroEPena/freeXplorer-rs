@@ -1,5 +1,6 @@
 //! The parts of freeXplorer that don't care which operating system they run on:
 //! block devices, the FATX file system, the Xbox 360 drive layout and backups.
+#![deny(unsafe_code)]
 
 pub mod backup;
 pub mod copy;

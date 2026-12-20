@@ -3,10 +3,8 @@
 //! FUSE isn't there (no driver, no /dev/fuse, or a container that isn't allowed to mount).
 #![cfg(unix)]
 
-use std::ffi::CString;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::Command;
@@ -251,11 +249,19 @@ fn a_name_that_is_too_long_gets_the_error_programs_expect() {
     let too_long = dir.path().join("x".repeat(43));
     for result in [fs::File::create(&too_long).map(drop), fs::create_dir(&too_long)] {
         let err = result.expect_err("a 43 character name has to be refused");
-        assert_eq!(err.raw_os_error(), Some(libc::ENAMETOOLONG), "{err}");
+        assert_eq!(
+            err.raw_os_error(),
+            Some(rustix::io::Errno::NAMETOOLONG.raw_os_error()),
+            "{err}"
+        );
     }
     // a bad character is still just invalid
     let err = fs::File::create(dir.path().join("a?b")).map(drop).unwrap_err();
-    assert_eq!(err.raw_os_error(), Some(libc::EINVAL), "{err}");
+    assert_eq!(
+        err.raw_os_error(),
+        Some(rustix::io::Errno::INVAL.raw_os_error()),
+        "{err}"
+    );
     mounted.unmount().unwrap();
 }
 
@@ -303,9 +309,7 @@ fn noise(length: usize, seed: u64) -> Vec<u8> {
 
 /// (clusters in use, bytes in a cluster), the way `df` gets them.
 fn space_in_use(path: &Path) -> (u64, u64) {
-    let path = CString::new(path.as_os_str().as_bytes()).unwrap();
-    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
-    assert_eq!(unsafe { libc::statvfs(path.as_ptr(), &mut stats) }, 0);
+    let stats = rustix::fs::statvfs(path).unwrap();
     let (total, free, cluster) = (stats.f_blocks, stats.f_bfree, stats.f_frsize);
     (total - free, cluster)
 }

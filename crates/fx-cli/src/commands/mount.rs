@@ -72,6 +72,14 @@ pub fn mount(args: &[String], ctx: &mut Context) -> Outcome {
     let write = a.has("rw") || asks_rw;
 
     let child = a.has("background-child");
+    // The copy that carries on in the background leaves the terminal's session, so that closing the
+    // terminal doesn't end it. It does this itself, the moment it starts: it was spawned just now,
+    // so it isn't the leader of a process group and can do it, and nothing is needed between
+    // spawning it and running it.
+    #[cfg(unix)]
+    if child {
+        let _ = rustix::process::setsid();
+    }
     let background = a.has("background") || a.has("daemon");
     if background && a.has("hold") {
         return Err(CliError::Usage(
@@ -214,19 +222,6 @@ fn spawn_background(args: &[String], ctx: &mut Context, log: Option<&str>) -> Ou
         .stdin(Stdio::null())
         .stdout(Stdio::from(file.try_clone()?))
         .stderr(Stdio::from(file));
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // SAFETY: setsid is async-signal-safe and touches nothing of ours
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() == -1 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
     let mut child = command
         .spawn()
         .map_err(|e| CliError::Failed(format!("couldn't start the background copy: {e}")))?;

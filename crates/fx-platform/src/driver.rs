@@ -88,8 +88,7 @@ pub fn install() -> Result<(), String> {
             "This system has no package manager this program knows (apt, dnf, pacman or zypper). Install FUSE 3 with yours, see {FUSE_PAGE}."
         )
     })?;
-    // SAFETY: geteuid has no arguments and can't fail
-    let root = unsafe { libc::geteuid() } == 0;
+    let root = rustix::process::geteuid().is_root();
     let pkexec = find_program("pkexec").is_some();
 
     let steps = manager.steps();
