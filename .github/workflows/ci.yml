@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -17,19 +18,54 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  linux:
-    name: Linux · format, lint and test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64 · check, lint and test
+            runner: ubuntu-24.04
+            os: linux
+            format: true
+          - name: Linux ARM64 · check, lint and test
+            runner: ubuntu-24.04-arm
+            os: linux
+            format: false
+          - name: Windows x86_64 · check, lint and test
+            runner: windows-2025
+            os: windows
+            windows_arch: x64
+            format: false
+          - name: Windows ARM64 · check, lint and test
+            runner: windows-11-arm
+            os: windows
+            windows_arch: arm64
+            format: false
+          - name: macOS Intel x86_64 · check, lint and test
+            runner: macos-15-intel
+            os: macos
+            format: false
+          - name: macOS Apple Silicon ARM64 · check, lint and test
+            runner: macos-15
+            os: macos
+            format: false
+
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
-      - name: Install Linux build dependencies
+      - name: Install Linux build and FUSE test dependencies
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             build-essential \
+            clang \
+            fuse3 \
+            libfuse3-dev \
             libgl1-mesa-dev \
             libssl-dev \
             libwayland-dev \
@@ -40,67 +76,20 @@ jobs:
             libxkbcommon-dev \
             pkg-config
 
-      - name: Install Rust (stable), rustfmt and Clippy
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-
-      - name: Cache Cargo build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Run Clippy
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
-
-      - name: Run workspace tests
-        run: cargo test --locked --workspace
-
-      - name: Check fuzz-target formatting
-        run: cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
-
-  linux-arm64:
-    name: Linux ARM64 · compile the full workspace
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 35
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-
-      - name: Install Linux build dependencies
+      - name: Enable FUSE device for integration tests (when available)
+        if: matrix.os == 'linux'
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends \
-            build-essential \
-            libgl1-mesa-dev \
-            libssl-dev \
-            libwayland-dev \
-            libx11-dev \
-            libxcb-render0-dev \
-            libxcb-shape0-dev \
-            libxcb-xfixes0-dev \
-            libxkbcommon-dev \
-            pkg-config
+          sudo modprobe fuse || true
+          if [[ -c /dev/fuse ]]; then
+            sudo chmod a+rw /dev/fuse
+            echo 'FUSE device is accessible to the test runner.'
+          else
+            echo '::notice::/dev/fuse is unavailable; FUSE mount tests will self-skip.'
+          fi
 
-      - name: Install Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Compile all crates and test targets
-        run: cargo check --locked --workspace --all-targets
-
-  windows:
-    name: Windows · lint and test
-    runs-on: windows-2025
-    timeout-minutes: 35
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-
-      - name: Locate LLVM (required by the WinFsp bindings)
+      - name: Locate LLVM for WinFsp bindings (Windows x86_64)
+        if: matrix.os == 'windows' && matrix.windows_arch == 'x64'
         shell: pwsh
         run: |
           function Find-Clang {
@@ -110,77 +99,84 @@ jobs:
             if (Test-Path $fallback) { return $fallback }
             return $null
           }
+
           $clangPath = Find-Clang
           if (-not $clangPath) {
             choco install llvm --yes --no-progress
             $clangPath = Find-Clang
           }
           if (-not $clangPath) {
-            throw "clang.exe was not found after checking/installing LLVM"
+            throw 'clang.exe was not found after checking/installing LLVM'
           }
+
           $llvmBin = Split-Path -Parent $clangPath
           "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $clangPath --version
 
-      - name: Install Rust (stable) and Clippy
+      - name: Locate LLVM for WinFsp bindings (Windows ARM64)
+        if: matrix.os == 'windows' && matrix.windows_arch == 'arm64'
+        shell: pwsh
+        run: |
+          $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
+          if (-not $clang) {
+            throw 'clang.exe is not available on the Windows ARM64 hosted runner'
+          }
+          $llvmBin = Split-Path -Parent $clang.Source
+          "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $clang.Source --version
+
+      - name: Install macFUSE build dependency
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          brew install pkgconf
+          brew install --cask macfuse
+
+          brew_prefix="$(brew --prefix)"
+          pkg_config_path="/usr/local/lib/pkgconfig:${brew_prefix}/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          echo "PKG_CONFIG_PATH=${pkg_config_path}" >> "$GITHUB_ENV"
+          export PKG_CONFIG_PATH="${pkg_config_path}"
+          pkg-config --modversion fuse
+
+      - name: Report FUSE runtime availability
+        if: matrix.os == 'linux' || matrix.os == 'macos'
+        shell: bash
+        run: |
+          if [[ -c /dev/fuse ]]; then
+            echo 'A FUSE device is present; integration tests will attempt real mounts.'
+          else
+            echo '::notice::No /dev/fuse device is available. FUSE mount integration tests will self-skip; the FUSE implementation is still compiled and unit-tested.'
+          fi
+
+      - name: Install Rust stable, rustfmt and Clippy
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - name: Cache Cargo build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: ci-${{ matrix.os }}-${{ matrix.runner }}
+
+      - name: Check workspace formatting
+        if: matrix.format
+        run: cargo fmt --all -- --check
+
+      - name: Check fuzz-target formatting
+        if: matrix.format
+        run: cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
+
+      - name: Check all workspace targets
+        run: cargo check --locked --workspace --all-targets
 
       - name: Run Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      - name: Run workspace tests
+      - name: Run all workspace tests
         run: cargo test --locked --workspace
 
-  windows-arm64:
-    name: Windows ARM64 · compile the full workspace
-    runs-on: windows-11-arm
-    timeout-minutes: 35
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-
-      - name: Locate LLVM (required by the WinFsp bindings)
-        shell: pwsh
+      - name: Smoke-test CLI
+        shell: bash
         run: |
-          # LLVM is preinstalled on the Windows ARM64 hosted runner.
-          $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
-          if (-not $clang) {
-            throw "clang.exe is not available on the Windows ARM64 runner"
-          }
-          $llvmBin = Split-Path -Parent $clang.Source
-          "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Install Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Compile all crates and test targets
-        run: cargo check --locked --workspace --all-targets
-
-  macos:
-    name: macOS · lint and test core/platform
-    runs-on: macos-15
-    timeout-minutes: 25
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
-
-      - name: Install Rust (stable) and Clippy
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-
-      - name: Cache Cargo build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Run Clippy on core and platform crates
-        run: cargo clippy --locked -p fx_core -p fx_platform --all-targets -- -D warnings
-
-      - name: Run tests on core and platform crates
-        run: cargo test --locked -p fx_core -p fx_platform
+          cargo run --locked --quiet -p freexplorer-rs -- version
+          cargo run --locked --quiet -p freexplorer-rs -- help > /dev/null

@@ -1,0 +1,88 @@
+name: Coverage
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  coverage:
+    name: Linux x86_64 · workspace coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Install Linux build and FUSE test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential \
+            clang \
+            fuse3 \
+            libfuse3-dev \
+            libgl1-mesa-dev \
+            libssl-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            pkg-config
+
+      - name: Enable FUSE device for integration tests (when available)
+        shell: bash
+        run: |
+          sudo modprobe fuse || true
+          if [[ -c /dev/fuse ]]; then
+            sudo chmod a+rw /dev/fuse
+            echo 'FUSE device is accessible to the test runner.'
+          else
+            echo '::notice::/dev/fuse is unavailable; FUSE mount tests will self-skip.'
+          fi
+
+      - name: Install Rust stable and LLVM tools
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2.9.3
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Run workspace tests and generate HTML coverage
+        run: cargo llvm-cov --locked --workspace --all-targets --html --output-dir coverage/html
+
+      - name: Export LCOV and JSON summary
+        run: |
+          mkdir -p coverage
+          cargo llvm-cov report --lcov --output-path coverage/lcov.info
+          cargo llvm-cov report --json --summary-only --output-path coverage/summary.json
+          cargo llvm-cov report --text | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload coverage reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage-linux-x86_64-${{ github.sha }}
+          path: coverage/
+          if-no-files-found: warn
+          retention-days: 14

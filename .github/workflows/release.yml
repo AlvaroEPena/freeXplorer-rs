@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - "v*"
+      - 'v*'
 
 permissions:
   contents: read
@@ -14,76 +14,105 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
 
 jobs:
   build:
-    name: Build ${{ matrix.label }}
+    name: Validate and build · ${{ matrix.label }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: Linux x86_64
             runner: ubuntu-24.04
+            os: linux
             target: x86_64-unknown-linux-gnu
             asset_name: linux-x86_64
             archive: tar.gz
+            format: true
           - label: Linux ARM64
             runner: ubuntu-24.04-arm
+            os: linux
             target: aarch64-unknown-linux-gnu
             asset_name: linux-aarch64
             archive: tar.gz
+            format: false
           - label: Windows x86_64
             runner: windows-2025
+            os: windows
+            windows_arch: x64
             target: x86_64-pc-windows-msvc
             asset_name: windows-x86_64
             archive: zip
+            format: false
           - label: Windows ARM64
             runner: windows-11-arm
+            os: windows
+            windows_arch: arm64
             target: aarch64-pc-windows-msvc
             asset_name: windows-aarch64
             archive: zip
+            format: false
           - label: macOS Intel x86_64
             runner: macos-15-intel
+            os: macos
             target: x86_64-apple-darwin
             asset_name: macos-x86_64
             archive: tar.gz
-          - label: macOS Apple silicon arm64
+            format: false
+          - label: macOS Apple Silicon ARM64
             runner: macos-15
+            os: macos
             target: aarch64-apple-darwin
             asset_name: macos-aarch64
             archive: tar.gz
+            format: false
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     env:
       TARGET: ${{ matrix.target }}
       RELEASE_VERSION: ${{ github.ref_name }}
+
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
 
-      - name: Verify the tag matches the Cargo workspace version
+      - name: Verify tag matches Cargo workspace version
         shell: bash
         run: |
           tag_version="${RELEASE_VERSION#v}"
-          cargo_version="$(tr -d '\r' < Cargo.toml | sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)"$/\1/p' | head -n 1)"
-          if [ -z "$cargo_version" ]; then
-            echo "Could not read [workspace.package].version from Cargo.toml" >&2
-            exit 1
-          fi
-          if [ "$tag_version" != "$cargo_version" ]; then
-            echo "Git tag is $tag_version but Cargo workspace version is $cargo_version" >&2
-            exit 1
-          fi
-          echo "Building version $cargo_version for $TARGET"
+          cargo_version="$(awk '
+            /^\[workspace\.package\]/ { in_workspace = 1; next }
+            /^\[/ { in_workspace = 0 }
+            in_workspace && /^version = / {
+              gsub(/version = "/, "")
+              gsub(/"/, "")
+              print
+              exit
+            }
+          ' Cargo.toml)"
 
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
+          if [[ -z "${cargo_version}" ]]; then
+            echo 'Could not read [workspace.package].version from Cargo.toml' >&2
+            exit 1
+          fi
+          if [[ "${tag_version}" != "${cargo_version}" ]]; then
+            echo "Git tag is ${tag_version}, but Cargo workspace version is ${cargo_version}." >&2
+            exit 1
+          fi
+          echo "Building ${cargo_version} for ${TARGET}."
+
+      - name: Install Linux build and FUSE test dependencies
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             build-essential \
+            clang \
+            fuse3 \
+            libfuse3-dev \
             libgl1-mesa-dev \
             libssl-dev \
             libwayland-dev \
@@ -94,8 +123,20 @@ jobs:
             libxkbcommon-dev \
             pkg-config
 
-      - name: Locate LLVM for WinFsp bindings
-        if: runner.os == 'Windows'
+      - name: Enable FUSE device for integration tests (when available)
+        if: matrix.os == 'linux'
+        shell: bash
+        run: |
+          sudo modprobe fuse || true
+          if [[ -c /dev/fuse ]]; then
+            sudo chmod a+rw /dev/fuse
+            echo 'FUSE device is accessible to the test runner.'
+          else
+            echo '::notice::/dev/fuse is unavailable; FUSE mount tests will self-skip.'
+          fi
+
+      - name: Locate LLVM for WinFsp bindings (Windows x86_64)
+        if: matrix.os == 'windows' && matrix.windows_arch == 'x64'
         shell: pwsh
         run: |
           function Find-Clang {
@@ -105,37 +146,99 @@ jobs:
             if (Test-Path $fallback) { return $fallback }
             return $null
           }
+
           $clangPath = Find-Clang
           if (-not $clangPath) {
             choco install llvm --yes --no-progress
             $clangPath = Find-Clang
           }
           if (-not $clangPath) {
-            throw "clang.exe was not found after checking/installing LLVM"
+            throw 'clang.exe was not found after checking/installing LLVM'
           }
+
           $llvmBin = Split-Path -Parent $clangPath
           "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $clangPath --version
+
+      - name: Locate LLVM for WinFsp bindings (Windows ARM64)
+        if: matrix.os == 'windows' && matrix.windows_arch == 'arm64'
+        shell: pwsh
+        run: |
+          $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
+          if (-not $clang) {
+            throw 'clang.exe is not available on the Windows ARM64 hosted runner'
+          }
+          $llvmBin = Split-Path -Parent $clang.Source
+          "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $clang.Source --version
 
       - name: Install macFUSE build dependency
-        if: runner.os == 'macOS'
+        if: matrix.os == 'macos'
+        shell: bash
         run: |
           brew install pkgconf
           brew install --cask macfuse
-          export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-          echo "PKG_CONFIG_PATH=${PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+
+          brew_prefix="$(brew --prefix)"
+          pkg_config_path="/usr/local/lib/pkgconfig:${brew_prefix}/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          echo "PKG_CONFIG_PATH=${pkg_config_path}" >> "$GITHUB_ENV"
+          export PKG_CONFIG_PATH="${pkg_config_path}"
           pkg-config --modversion fuse
 
-      - name: Install Rust stable
+      - name: Install Rust stable, rustfmt and Clippy
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
 
       - name: Cache Cargo build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           key: release-${{ matrix.target }}
 
-      - name: Build CLI and GUI
+      - name: Check workspace formatting
+        if: matrix.format
+        run: cargo fmt --all -- --check
+
+      - name: Check fuzz-target formatting
+        if: matrix.format
+        run: cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
+
+      - name: Check all workspace targets
+        run: cargo check --locked --workspace --all-targets
+
+      - name: Run Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Run all workspace tests before packaging
+        run: cargo test --locked --workspace
+
+      - name: Build release binaries
         shell: bash
         run: cargo build --locked --release --workspace --target "$TARGET"
+
+      - name: Smoke-test release CLI and verify GUI binary (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cli="target/${TARGET}/release/freexplorer-rs"
+          gui="target/${TARGET}/release/freexplorer-rs-gui"
+          test -x "$cli"
+          test -x "$gui"
+          "$cli" version
+          "$cli" help > /dev/null
+
+      - name: Smoke-test release CLI and verify GUI binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cli = "target\$env:TARGET\release\freexplorer-rs.exe"
+          $gui = "target\$env:TARGET\release\freexplorer-rs-gui.exe"
+          if (-not (Test-Path $cli)) { throw "CLI binary not found: $cli" }
+          if (-not (Test-Path $gui)) { throw "GUI binary not found: $gui" }
+          & $cli version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $cli help | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package release archive (Linux and macOS)
         if: runner.os != 'Windows'
@@ -147,26 +250,26 @@ jobs:
 
           mkdir -p "${package_root}/bin"
           install -m 755 "target/${TARGET}/release/freexplorer-rs" "${package_root}/bin/"
-          if [[ "$TARGET" == *apple-darwin ]]; then
-            # Give macOS users a Finder-launchable app bundle as well as the CLI binary.
+
+          if [[ "${TARGET}" == *apple-darwin ]]; then
             app="${package_root}/Applications/freeXplorer-rs.app"
             mkdir -p "${app}/Contents/MacOS" "${app}/Contents/Resources"
             install -m 755 "target/${TARGET}/release/freexplorer-rs-gui" "${app}/Contents/MacOS/freexplorer-rs-gui"
 
             iconset="${package_root}/freeXplorer-rs.iconset"
-            mkdir -p "$iconset"
-            sips -z 16 16 crates/fx-gui/assets/icon.png --out "$iconset/icon_16x16.png" >/dev/null
-            sips -z 32 32 crates/fx-gui/assets/icon.png --out "$iconset/icon_16x16@2x.png" >/dev/null
-            sips -z 32 32 crates/fx-gui/assets/icon.png --out "$iconset/icon_32x32.png" >/dev/null
-            sips -z 64 64 crates/fx-gui/assets/icon.png --out "$iconset/icon_32x32@2x.png" >/dev/null
-            sips -z 128 128 crates/fx-gui/assets/icon.png --out "$iconset/icon_128x128.png" >/dev/null
-            sips -z 256 256 crates/fx-gui/assets/icon.png --out "$iconset/icon_128x128@2x.png" >/dev/null
-            sips -z 256 256 crates/fx-gui/assets/icon.png --out "$iconset/icon_256x256.png" >/dev/null
-            sips -z 512 512 crates/fx-gui/assets/icon.png --out "$iconset/icon_256x256@2x.png" >/dev/null
-            sips -z 512 512 crates/fx-gui/assets/icon.png --out "$iconset/icon_512x512.png" >/dev/null
-            sips -z 1024 1024 crates/fx-gui/assets/icon.png --out "$iconset/icon_512x512@2x.png" >/dev/null
-            iconutil -c icns "$iconset" -o "${app}/Contents/Resources/freeXplorer-rs.icns"
-            rm -rf "$iconset"
+            mkdir -p "${iconset}"
+            sips -z 16 16 crates/fx-gui/assets/icon.png --out "${iconset}/icon_16x16.png" >/dev/null
+            sips -z 32 32 crates/fx-gui/assets/icon.png --out "${iconset}/icon_16x16@2x.png" >/dev/null
+            sips -z 32 32 crates/fx-gui/assets/icon.png --out "${iconset}/icon_32x32.png" >/dev/null
+            sips -z 64 64 crates/fx-gui/assets/icon.png --out "${iconset}/icon_32x32@2x.png" >/dev/null
+            sips -z 128 128 crates/fx-gui/assets/icon.png --out "${iconset}/icon_128x128.png" >/dev/null
+            sips -z 256 256 crates/fx-gui/assets/icon.png --out "${iconset}/icon_128x128@2x.png" >/dev/null
+            sips -z 256 256 crates/fx-gui/assets/icon.png --out "${iconset}/icon_256x256.png" >/dev/null
+            sips -z 512 512 crates/fx-gui/assets/icon.png --out "${iconset}/icon_256x256@2x.png" >/dev/null
+            sips -z 512 512 crates/fx-gui/assets/icon.png --out "${iconset}/icon_512x512.png" >/dev/null
+            sips -z 1024 1024 crates/fx-gui/assets/icon.png --out "${iconset}/icon_512x512@2x.png" >/dev/null
+            iconutil -c icns "${iconset}" -o "${app}/Contents/Resources/freeXplorer-rs.icns"
+            rm -rf "${iconset}"
 
             short_version="${version%%-*}"
             cat > "${app}/Contents/Info.plist" <<PLIST
@@ -195,10 +298,12 @@ jobs:
             mkdir -p "${package_root}/share/icons/hicolor/256x256/apps"
             install -m 644 crates/fx-gui/assets/icon.png "${package_root}/share/icons/hicolor/256x256/apps/freexplorer-rs.png"
           fi
-          printf '%s\n' "$version" > "${package_root}/VERSION.txt"
+
+          printf '%s\n' "${version}" > "${package_root}/VERSION.txt"
           cp LICENSE THIRD-PARTY.txt README.md README.es.md CHANGES_REVIEW.md CHANGES_REVIEW.es.md PHYSICAL_DISK_TEST_PLAN.md PHYSICAL_DISK_TEST_PLAN.es.md "${package_root}/"
           cp -R docs man packaging screenshots "${package_root}/"
 
+          mkdir -p dist
           tar -C dist -czf "dist/${package}.tar.gz" "${package}"
           (cd dist && shasum -a 256 "${package}.tar.gz" > "${package}.tar.gz.sha256")
 
@@ -221,10 +326,12 @@ jobs:
           $archive = "dist\$package.zip"
           Compress-Archive -Path $packageRoot -DestinationPath $archive -CompressionLevel Optimal
           $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
-          "$hash  ${package}.zip" | Set-Content -Path "${archive}.sha256" -Encoding utf8
+          $checksum = "$hash  $package.zip`n"
+          $encoding = [System.Text.UTF8Encoding]::new($false)
+          [System.IO.File]::WriteAllText("${archive}.sha256", $checksum, $encoding)
 
       - name: Upload release package
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: release-package-${{ matrix.asset_name }}
           path: dist/*.${{ matrix.archive }}*
@@ -235,12 +342,12 @@ jobs:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
       - name: Download all release packages
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8.0.2
         with:
           pattern: release-package-*
           path: dist

@@ -1,9 +1,22 @@
-name: Scheduled fuzzing
+name: Fuzzing
 
 on:
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/fx-core/**'
+      - 'fuzz/**'
+      - '.github/workflows/fuzz.yml'
   workflow_dispatch:
+    inputs:
+      duration_seconds:
+        description: 'Fuzzing time per target (60–3600 seconds)'
+        required: false
+        type: number
+        default: 600
   schedule:
-    - cron: "23 5 * * 0"
+    - cron: '23 5 * * 0'
 
 permissions:
   contents: read
@@ -19,7 +32,7 @@ jobs:
   fuzz:
     name: Fuzz · ${{ matrix.target }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -28,44 +41,83 @@ jobs:
           - volume_open
           - fxdiff_reader
           - preferences
+
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
+
+      - name: Install C/C++ build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential clang
 
       - name: Install Rust nightly
         uses: dtolnay/rust-toolchain@nightly
 
       - name: Cache Cargo build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: |
             . -> target
             fuzz -> target
 
       - name: Install cargo-fuzz
-        uses: taiki-e/install-action@cargo-fuzz
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
 
-      - name: Seed the fuzz corpus
+      - name: Prepare fuzz corpus and run budget
         working-directory: fuzz
         env:
           FUZZ_TARGET: ${{ matrix.target }}
+          DISPATCH_FUZZ_SECONDS: ${{ inputs.duration_seconds }}
+        shell: bash
         run: |
           mkdir -p "corpus/${FUZZ_TARGET}"
           cp -a "seeds/${FUZZ_TARGET}/." "corpus/${FUZZ_TARGET}/"
 
-      - name: Run fuzz target
+          if [[ "${GITHUB_EVENT_NAME}" == 'pull_request' ]]; then
+            fuzz_seconds=60
+          elif [[ "${GITHUB_EVENT_NAME}" == 'workflow_dispatch' ]]; then
+            fuzz_seconds="${DISPATCH_FUZZ_SECONDS:-600}"
+          else
+            fuzz_seconds=600
+          fi
+
+          if ! [[ "${fuzz_seconds}" =~ ^[0-9]+$ ]] || (( fuzz_seconds < 60 || fuzz_seconds > 3600 )); then
+            echo 'Fuzz duration must be an integer between 60 and 3600 seconds.' >&2
+            exit 1
+          fi
+
+          echo "FUZZ_SECONDS=${fuzz_seconds}" >> "$GITHUB_ENV"
+          echo "Running ${FUZZ_TARGET} for ${fuzz_seconds} seconds with AddressSanitizer enabled."
+
+      - name: Run fuzz target (AddressSanitizer enabled by cargo-fuzz)
         working-directory: fuzz
         env:
           FUZZ_TARGET: ${{ matrix.target }}
-        run: >-
-          cargo fuzz run "${FUZZ_TARGET}" -s none
-          -- -max_total_time=60 -timeout=10 -max_len=600000
+        shell: bash
+        run: |
+          cargo fuzz run "${FUZZ_TARGET}" -- \
+            -max_total_time="${FUZZ_SECONDS}" \
+            -timeout=10 \
+            -max_len=600000 \
+            -print_final_stats=1
 
-      - name: Upload crash inputs (if any)
-        if: failure()
-        uses: actions/upload-artifact@v7
+      - name: Upload evolved corpus
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
         with:
-          name: fuzz-${{ matrix.target }}-artifacts
+          name: fuzz-corpus-${{ matrix.target }}
+          path: fuzz/corpus/${{ matrix.target }}/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
           path: fuzz/artifacts/${{ matrix.target }}/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 30
