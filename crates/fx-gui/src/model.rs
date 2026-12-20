@@ -1254,12 +1254,14 @@ pub(crate) mod fixtures {
                 .set_len(*length)
                 .unwrap();
         }
-        let mut first = std::fs::OpenOptions::new()
-            .write(true)
-            .open(folder.join("Data0000"))
-            .unwrap();
-        first.seek(SeekFrom::Start(0x240)).unwrap();
-        first.write_all(&sizes[2..].iter().sum::<u64>().to_be_bytes()).unwrap();
+        {
+            let mut first = std::fs::OpenOptions::new()
+                .write(true)
+                .open(folder.join("Data0000"))
+                .unwrap();
+            first.seek(SeekFrom::Start(0x240)).unwrap();
+            first.write_all(&sizes[2..].iter().sum::<u64>().to_be_bytes()).unwrap();
+        } // Close Data0000 before UsbDataDevice opens it again (required on Windows).
         let device: Device = Arc::new(UsbDataDevice::open(&mount, true).unwrap());
         fatx::format(
             &device,
