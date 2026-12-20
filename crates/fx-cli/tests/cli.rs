@@ -172,7 +172,7 @@ fn put_verify_reads_each_file_back_and_compares_it() {
 }
 
 #[test]
-fn put_dry_run_reports_shortened_names_and_case_collisions_without_writing() {
+fn put_dry_run_reports_shortened_names_without_writing() {
     let dir = TempDir::new().unwrap();
     let image = volume_image(&dir, "dry-run.img");
     let source = dir.path().join("preview");
@@ -183,11 +183,43 @@ fn put_dry_run_reports_shortened_names_and_case_collisions_without_writing() {
     )
     .unwrap();
     fs::write(source.join("alpha.txt"), b"one").unwrap();
-    fs::write(source.join("ALPHA.txt"), b"two").unwrap();
     let before = fs::read(&image).unwrap();
     let r = exec(&["put", s(&image), s(&source), "\\Preview", "--dry-run", "--cutname"]);
-    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
     assert!(r.out.contains("SHORTEN"), "{}", r.out);
+    assert!(r.out.contains("Dry run only"), "{}", r.out);
+    assert_eq!(fs::read(&image).unwrap(), before, "dry-run modified the image");
+    assert!(!exec(&["ls", s(&image), "\\Preview"]).out.contains("Preview"));
+}
+
+// Source-name collisions can only be created as separate host files on a case-sensitive
+// filesystem. Windows and the default macOS filesystem are usually case-insensitive.
+#[test]
+fn put_dry_run_reports_case_collisions_without_writing() {
+    let dir = TempDir::new().unwrap();
+    let source = dir.path().join("case-probe");
+    fs::create_dir_all(&source).unwrap();
+    let lower = source.join("case-probe");
+    let upper = source.join("CASE-PROBE");
+    fs::write(&lower, b"probe").unwrap();
+    let case_sensitive = !upper.exists();
+    fs::remove_file(&lower).unwrap();
+    if !case_sensitive {
+        // The host filesystem aliases names that differ only by ASCII case, so this test cannot
+        // create two separate source entries here. FATX collision handling is still tested on
+        // case-sensitive hosts.
+        eprintln!("skipping source-name collision check: temporary filesystem is case-insensitive");
+        return;
+    }
+
+    let image = volume_image(&dir, "dry-run-collision.img");
+    let source = dir.path().join("preview");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("alpha.txt"), b"one").unwrap();
+    fs::write(source.join("ALPHA.txt"), b"two").unwrap();
+    let before = fs::read(&image).unwrap();
+    let r = exec(&["put", s(&image), s(&source), "\\Preview", "--dry-run"]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
     assert!(r.out.contains("case-insensitive collision"), "{}", r.out);
     assert!(r.out.contains("Dry run only"), "{}", r.out);
     assert_eq!(fs::read(&image).unwrap(), before, "dry-run modified the image");
@@ -1096,19 +1128,48 @@ fn mount_options_are_checked_before_anything_is_touched() {
     let dir = TempDir::new().unwrap();
     let image = volume_image(&dir, "a.img");
     let before = fs::read(&image).unwrap();
-    for (args, wants) in [
-        (vec!["--mask", "999"], "octal"),
-        (vec!["--mask", "1000"], "octal"),
-        (vec!["--uid", "root"], "number"),
-        (vec!["-o", "ro", "--rw"], "can't both"),
-        (vec!["--background", "--hold", "5"], "--hold"),
-        (vec!["--log", "x.log"], "--background"),
-    ] {
-        let mut full = vec!["mount", s(&image)];
-        full.extend(args.iter().copied());
-        let r = exec(&full);
-        assert_eq!(r.code, 2, "{args:?}: {}{}", r.out, r.err);
-        assert!(r.err.contains(wants), "{args:?}: {}", r.err);
+    #[cfg(not(windows))]
+    {
+        let check_usage = |args: &[&str], wants: &str| {
+            let mut full = vec!["mount", s(&image)];
+            full.extend(args.iter().copied());
+            let r = exec(&full);
+            assert_eq!(r.code, 2, "{args:?}: {}{}", r.out, r.err);
+            assert!(r.err.contains(wants), "{args:?}: {}", r.err);
+        };
+        for (args, wants) in [
+            (vec!["--mask", "999"], "octal"),
+            (vec!["--mask", "1000"], "octal"),
+            (vec!["--uid", "root"], "number"),
+            (vec!["-o", "ro", "--rw"], "can't both"),
+            (vec!["--background", "--hold", "5"], "--hold"),
+            (vec!["--log", "x.log"], "--background"),
+        ] {
+            check_usage(&args, wants);
+        }
+    }
+    #[cfg(windows)]
+    {
+        // These options configure POSIX/FUSE behavior and are deliberately unavailable on Windows.
+        for (args, option) in [
+            (vec!["--uid", "root"], "--uid"),
+            (vec!["--gid", "0"], "--gid"),
+            (vec!["--mask", "999"], "--mask"),
+            (vec!["-o", "ro"], "--o"),
+            (vec!["--background"], "--background"),
+            (vec!["--daemon"], "--daemon"),
+            (vec!["--log", "x.log"], "--log"),
+        ] {
+            let mut full = vec!["mount", s(&image)];
+            full.extend(args.iter().copied());
+            let r = exec(&full);
+            assert_eq!(r.code, 2, "{args:?}: {}{}", r.out, r.err);
+            assert!(
+                r.err.contains(&format!("{option} is for Linux and macOS")),
+                "{args:?}: {}",
+                r.err
+            );
+        }
     }
     assert_eq!(fs::read(&image).unwrap(), before);
 }
@@ -1469,6 +1530,7 @@ fn fsck_fix_repairs_a_size_that_asks_for_more_than_the_chain_has() {
     // the size is the 32 bit number at 0x30 of the entry, big endian
     let entry = root_entry(&device, root_at, "f.bin");
     device.write_at(entry + 0x30, &50_000_000u32.to_be_bytes()).unwrap();
+    drop(device);
 
     let broken = exec(&["fsck", s(&image)]);
     assert_eq!(broken.code, 1, "{}{}", broken.out, broken.err);
