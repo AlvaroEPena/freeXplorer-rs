@@ -91,7 +91,7 @@ impl SectorIo for RawDisk {
         // all, so what is read from it comes from the drive
         #[cfg(target_os = "macos")]
         {
-            return Ok(true);
+            Ok(true)
         }
         #[cfg(not(target_os = "macos"))]
         fx_core::device::drop_file_cache(&self.file)

@@ -229,7 +229,7 @@ pub fn open_disk(disk: &DiskInfo, writable: bool, allow_pc_disk: bool) -> io::Re
 }
 
 pub fn is_elevated() -> bool {
-    use winsafe::{self as w, co, prelude::*};
+    use winsafe::{self as w, co};
 
     let Ok(token) = w::HPROCESS::GetCurrentProcess().OpenProcessToken(co::TOKEN::QUERY) else {
         return false;
@@ -282,7 +282,7 @@ pub fn destination_info(path: &Path) -> DestinationInfo {
             .to_ascii_uppercase()
             .starts_with("FAT")
             .then_some(u32::MAX as u64),
-        supports_sparse: known && flags.contains(winsafe::co::FILE_VOL::SUPPORTS_SPARSE_FILES),
+        supports_sparse: known && flags.has(winsafe::co::FILE_VOL::SUPPORTS_SPARSE_FILES),
         root,
         free_bytes,
         file_system,
