@@ -289,7 +289,7 @@ fn taken_letters() -> HashSet<char> {
     }
 
     // letters Windows keeps for disks that just aren't plugged in at the moment (only administrators can read this)
-    for name in registry_names(&HKLM, r"SYSTEM\MountedDevices", true) {
+    for name in registry_names(HKLM, r"SYSTEM\MountedDevices", true) {
         let upper = name.to_ascii_uppercase();
         if let Some(rest) = upper.strip_prefix(r"\DOSDEVICES\")
             && let [letter, b':'] = rest.as_bytes()
@@ -301,7 +301,7 @@ fn taken_letters() -> HashSet<char> {
 
     // network drives that come back at every logon. An elevated program can't see those through
     // GetLogicalDrives, they belong to the other half of the user's session.
-    for name in registry_names(&HKCU, "Network", false) {
+    for name in registry_names(HKCU, "Network", false) {
         if let [letter] = name.as_bytes()
             && letter.is_ascii_alphabetic()
         {
