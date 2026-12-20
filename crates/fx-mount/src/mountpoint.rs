@@ -6,7 +6,10 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{Access, StatVfsMountFlags};
+use rustix::fs::Access;
+
+#[cfg(target_os = "linux")]
+use rustix::fs::StatVfsMountFlags;
 
 use crate::MountPointCheck;
 
