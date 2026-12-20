@@ -71,12 +71,110 @@ jobs:
       - name: Run workspace tests and generate HTML coverage
         run: cargo llvm-cov --locked --workspace --all-targets --html --output-dir coverage/html
 
-      - name: Export LCOV and JSON summary
+      - name: Export LCOV, text report and JSON summary
         run: |
           mkdir -p coverage
           cargo llvm-cov report --lcov --output-path coverage/lcov.info
           cargo llvm-cov report --json --summary-only --output-path coverage/summary.json
-          cargo llvm-cov report --text | tee -a "$GITHUB_STEP_SUMMARY"
+          cargo llvm-cov report --text > coverage/summary.txt
+
+      - name: Write compact GitHub Actions summary
+        if: always() && hashFiles('coverage/summary.json') != ''
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report_path = Path("coverage/summary.json")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+
+          metrics = ("lines", "regions", "functions")
+          overall = {name: [0, 0] for name in metrics}
+          crates = {}
+          files = []
+
+          for section in report.get("data", []):
+              for item in section.get("files", []):
+                  filename = item.get("filename", "")
+                  marker = "/crates/"
+                  if marker in filename:
+                      relative = "crates/" + filename.split(marker, 1)[1]
+                  else:
+                      relative = filename.rsplit("/", 1)[-1] or filename
+
+                  parts = relative.split("/")
+                  crate = parts[1] if len(parts) > 1 and parts[0] == "crates" else "other"
+                  crate_totals = crates.setdefault(crate, {name: [0, 0] for name in metrics})
+                  line_data = item.get("summary", {}).get("lines", {})
+                  line_count = int(line_data.get("count", 0))
+                  line_covered = int(line_data.get("covered", 0))
+
+                  if line_count:
+                      files.append((line_covered / line_count, line_covered, line_count, relative))
+
+                  for metric in metrics:
+                      data = item.get("summary", {}).get(metric, {})
+                      covered = int(data.get("covered", 0))
+                      count = int(data.get("count", 0))
+                      overall[metric][0] += covered
+                      overall[metric][1] += count
+                      crate_totals[metric][0] += covered
+                      crate_totals[metric][1] += count
+
+          def pct(pair):
+              covered, count = pair
+              return f"{(100.0 * covered / count):.1f}%" if count else "—"
+
+          def value(pair):
+              covered, count = pair
+              return f"{pct(pair)} ({covered:,}/{count:,})"
+
+          lines = [
+              "## Workspace coverage",
+              "",
+              "| Scope | Lines | Regions | Functions |",
+              "|---|---:|---:|---:|",
+              "| **Workspace** | " + " | ".join(value(overall[m]) for m in metrics) + " |",
+          ]
+
+          for crate in sorted(crates):
+              values = " | ".join(value(crates[crate][m]) for m in metrics)
+              lines.append(f"| `{crate}` | {values} |")
+
+          lines.extend([
+              "",
+              f"Files measured: **{len(files)}**.",
+              "",
+              "### Files with the lowest line coverage",
+              "",
+              "The table lists up to eight files with at least 25 instrumented lines. Low coverage identifies code not exercised by this test run; it is not, by itself, proof of a defect.",
+              "",
+              "| File | Line coverage | Covered / total |",
+              "|---|---:|---:|",
+          ])
+
+          shown = 0
+          for ratio, covered, count, path in sorted(files, key=lambda row: (row[0], -(row[2] - row[1]), row[3])):
+              if count < 25:
+                  continue
+              lines.append(f"| `{path}` | {ratio * 100:.1f}% | {covered:,}/{count:,} |")
+              shown += 1
+              if shown >= 8:
+                  break
+
+          lines.extend([
+              "",
+              "Full HTML, LCOV, JSON and plain-text reports are available in the `coverage-linux-x86_64-${{ github.sha }}` workflow artifact.",
+              "",
+          ])
+
+          summary = "\n".join(lines)
+          Path("coverage/summary.md").write_text(summary, encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as stream:
+              stream.write(summary)
+          PY
 
       - name: Upload coverage reports
         if: always()
