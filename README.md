@@ -36,14 +36,13 @@ The window has the first six. [The command line](docs/CLI.md) has all of them.
 | [docs/COMPARISON.md](docs/COMPARISON.md) and [docs/es/COMPARATIVA.md](docs/es/COMPARATIVA.md) | comparison with FATX and the original freeXplorer-rs, in English and Spanish |
 | [docs/GITHUB.md](docs/GITHUB.md) and [docs/es/GITHUB.md](docs/es/GITHUB.md) | how to work with the fork, enable Actions, sync upstream and publish releases |
 | `man freexplorer-rs`, `man freexplorer-rs-gui` | the same as manual pages ([man/](man/), in Spanish in [man/es/](man/es/)) |
-| [docs/es/COMPARATIVA.md](docs/es/COMPARATIVA.md) | a comparison table of FATX (SourceForge), the original freeXplorer-rs and this version, with what is missing from all three (in Spanish) |
 | [fuzz/README.md](fuzz/README.md) | the fuzz targets |
 | [PHYSICAL_DISK_TEST_PLAN.md](PHYSICAL_DISK_TEST_PLAN.md) and [PHYSICAL_DISK_TEST_PLAN.es.md](PHYSICAL_DISK_TEST_PLAN.es.md) | a cautious order for testing real drives, in English and Spanish |
 | [CHANGES_REVIEW.md](CHANGES_REVIEW.md) and [CHANGES_REVIEW.es.md](CHANGES_REVIEW.es.md) | what changed in this review and what remains, in English and Spanish |
 
 ## GitHub Actions and releases
 
-The fork includes three workflows: `ci.yml` checks formatting, Clippy and tests on Linux x86_64, and compiles the workspace on Linux ARM64 and Windows x86_64/ARM64; the macOS job checks the core and platform crates. `fuzz.yml` runs four bounded fuzz targets weekly or on demand. `release.yml` builds six downloadable CLI/GUI bundles when a `v*` tag is pushed: Linux x86_64/ARM64, Windows x86_64/ARM64, and macOS Intel/Apple silicon. Each archive has a SHA-256 file. A hyphenated tag such as `v1.0.0-rc.2` is published as a pre-release.
+The fork includes four workflows: `ci.yml` checks formatting, Clippy and tests on Linux x86_64, and compiles the workspace on Linux ARM64 and Windows x86_64/ARM64; the macOS job checks the core and platform crates. `coverage.yml` runs the tests under `cargo llvm-cov` on Linux x86_64 and uploads HTML, LCOV, JSON and text reports. `fuzz.yml` runs four bounded fuzz targets weekly or on demand. `release.yml` builds six downloadable CLI/GUI bundles when a `v*` tag is pushed: Linux x86_64/ARM64, Windows x86_64/ARM64, and macOS Intel/Apple silicon. Each archive has a SHA-256 file. A hyphenated tag such as `v1.0.0-rc.2` is published as a pre-release.
 
 Both Linux bundles use Ubuntu 24.04 (glibc 2.39), so they may not run on distributions with older glibc. macOS builds are not signed or notarized; Windows binaries are not Authenticode-signed. Successful compilation does not prove that mounting or physical-drive operations work on every platform. See [docs/BUILDING.md](docs/BUILDING.md#github-actions) and [docs/GITHUB.md](docs/GITHUB.md).
 

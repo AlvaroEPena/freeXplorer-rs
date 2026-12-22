@@ -2,261 +2,351 @@
 
 [English](COMPARISON.md) · [Español](es/COMPARATIVA.md)
 
-Three tools for working with Xbox 360 (FATX/XTAF) drives from a PC, side by side: what each one does, how it does it, what it is missing, and what none of them has.
+Three tools for working with Xbox 360 (FATX/XTAF) drives from a PC, side by side: what each one does, how it does it, what
+it is missing, and what none of them has. Reviewed on December 21, 2026 against the code of all three and against the FATX
+page of the free60 wiki.
 
 - **FATX** is Christophe Duverger's SourceForge project, version 1.20 (November 4, 2026).
-- **Original freeXplorer-rs** is the GitHub repository `AlvaroEPena/freeXplorer-rs` as published.
-- **This version** is the result of this work: phase 4, with everything completed so far (see [CHANGES_REVIEW.md](../CHANGES_REVIEW.md)).
+- **Original freeXplorer-rs** is the GitHub repository `AlvaroEPena/freeXplorer-rs`, version 1.0.0.
+- **This version** is this fork, version 1.0.0-rc.2, with everything completed so far (see
+  [CHANGES_REVIEW.md](../CHANGES_REVIEW.md)).
 
 ## How to read this, and where the information comes from
 
 | symbol | meaning |
 |---|---|
 | ✅ | available |
-| 🟡 | partly available or has limitations explained below |
+| 🟡 | partly available or has limitations explained in the cell |
 | ❌ | not available |
-| ❔ | **not documented** or not verified. This does not mean it is absent. |
+| ❔ | **I could not verify it**: neither the manual nor the code settles it. This does not mean it is absent |
 
-- **FATX:** I read its `README`, `TODO`, `BUGS`, `ChangeLog` and the manual pages for its six commands (`fatx`, `fusefatx`, `mkfs.fatx`, `fsck.fatx`, `label.fatx`, `unrm.fatx`), and inspected the source and test file lists. **I did not compile or run it.** The FATX column reflects what its manuals claim.
-- **Original:** I only have its public `README.md` (a copy saved on November 1, 2026, with 4 commits). Anything not mentioned in that README is marked ❔ because the program may have commands that are not documented.
-- **This version:** every ✅ is backed by automated tests or by running the program. **No physical drive was tested in this review**; statements about hardware tests from the author are attributed to the project README.
+- **FATX:** I read its `README`, `TODO`, `BUGS`, `ChangeLog`, the manual pages for its six commands (`fatx`, `fusefatx`,
+  `mkfs.fatx`, `fsck.fatx`, `label.fatx`, `unrm.fatx`) **and its source code** (`src/` and `tests/`). **I did not build or
+  run it** (it needs C++26, FUSE 3 and Boost), so its column is what its manuals and code show, not something I saw work.
+- **Original:** I read its complete source code, built it and ran its 225 tests (all pass) on Linux x86_64 with Rust
+  1.100.1. Every ❌ in its column was checked in the code: the command, option or module does not exist.
+- **This version:** built with `--locked`; `cargo fmt --check` and `cargo clippy -D warnings` give no warnings; its 528
+  tests pass. Every ✅ is backed by automated tests or by reading the code. **No physical drive was tested in this
+  review**; statements about hardware testing (README) are quoted as the author's own.
+- **free60:** the [FATX](https://free60.org/System-Software/Systems/FATX) page of the wiki. It is a community wiki, not
+  an official specification, and it marks several fields with `?` itself. I use it to cross-check the three programs in
+  section 6, not as final truth.
 
 ## One sentence for each project
 
-- **FATX** is a Linux command-line tool: mount with FUSE, format, label, check and repair, and recover deleted files, with strong code-quality work (tests, sanitizers and valgrind). It has no GUI, no backups and no documented Windows or macOS support.
-- **Original freeXplorer-rs** is a cross-platform alternative with a GUI: mount, format, back up and restore, check and copy files on Windows and Linux, with no installer.
-- **This version** builds on the original and adds the areas where the other two specialize (repair, deleted-file recovery and trying changes before writing them), plus new safeguards, while documenting what is still missing.
+- **FATX** is a Linux command-line tool: mount with FUSE, format, label, check and repair, and recover deleted files, with
+  strong code-quality work (581 test cases, sanitizers, valgrind). It has no window, no backups, and no documented support
+  for Windows or macOS.
+- **Original freeXplorer-rs** is the cross-platform alternative with a window: open hard drives and images, copy files,
+  mount, format, back up and restore, and check a volume, on Windows and Linux, with no installer. It does not open USB
+  sticks, memory units or devkit drives, and its repair is limited to freeing orphaned clusters.
+- **This version** builds on the original and adds what each of the other two is good at (repair, deleted-file recovery,
+  trying changes before writing them, opening USB sticks and memory units) plus new safeguards, and records what is still
+  missing.
 
 ## 1. Identity
 
-| | FATX 1.20 | Original freeXplorer-rs | This version |
+| | FATX 1.20 | original freeXplorer-rs 1.0.0 | This version 1.0.0-rc.2 |
 |---|---|---|---|
-| Author / origin | Christophe Duverger (SourceForge) | AlvaroEPena (GitHub) | Based on the original (AlvaroEPena) |
-| Language | C++ (C++26, CMake) | Rust | Rust |
+| Author / origin | Christophe Duverger (SourceForge) | AlvaroEPena (GitHub) | based on the original (AlvaroEPena) |
+| Language | C++ (C++26, CMake 3.30) | Rust | Rust (needs 1.95 or newer) |
 | License | GPL-3.0 | GPL-3.0 | GPL-3.0 |
-| Interface | command line only (5 programs plus the `fatx` wrapper) | GUI (egui) and command line (`freexplorer-rs`) | GUI and command line |
-| Installation | build with CMake; `INSTALL` and manual packages | one executable per program, no installer | same, with a per-OS installation guide |
-| Systems | Linux with FUSE 3 (`FindFUSE3.cmake`); Windows and macOS ❔ | Windows and Linux; macOS written but not run | Windows and Linux; macOS written but not run (same as original) |
-| Mounting | FUSE | WinFsp (Windows), FUSE (Linux), macFUSE (macOS) | same as original |
-| Documentation | `README`, `INSTALL`, 6 manual pages | `README` | `README`, CLI, GUI, build and GitHub guides, comparison, 2 manual pages, physical-drive test plan and change log, in English and Spanish |
+| Interface | command line only (5 programs + `fatx`, which groups them) | window (egui) and command line (`freexplorer-rs`) | window and command line |
+| Installation | build with CMake; `INSTALL` and manual pages | one executable per program, no installer | the same; with an installation guide per system, a `udev` rule and a `.desktop` file |
+| Systems | Linux with FUSE 3; Windows and macOS not documented | Windows and Linux; macOS written but never run | Windows and Linux; macOS written but never run (same as the original) |
+| Mounting | FUSE | WinFsp (Windows), FUSE (Linux), macFUSE (macOS) | same as the original |
+| Documentation | `README`, `INSTALL`, 6 manual pages | only `README.md` | `README`, CLI, window and build guides, 2 manual pages, physical-drive test plan, change log, all in Spanish and English |
+| Continuous integration | ❔ (the package has coverage and analysis scripts, but no CI configuration) | ❌ (no `.github`) | ✅ 4 workflows: CI, coverage, weekly fuzzing and Release for six targets |
 
-## 2. Features by area
+## 2. What each one does, area by area
 
 ### What it can open
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| Console hard drive | ✅ (`--table hd`, default) | ✅ | ✅ |
-| Disk or partition image | ✅ (regular file, `--table file`) | ✅ | ✅ |
-| USB drive prepared by the console | ✅ (`--table usb`; fixed in 1.17) | ❔ | ✅ (`Xbox360` folder containing `Data0000...`) |
-| Memory unit (MU) | ✅ (`--table mu`) | ❔ | ✅ (recognized; not tested with a real unit) |
-| Development-kit drive | ✅ (`--table kit`) | ❔ | ✅ (recognized; not tested with a real one) |
-| Force offset and size | ✅ (`--offset`, `--size`) | ❔ | ✅ (`--offset`, `--size`) |
-| Partition names | `sc gc se1 se2 xdv x1 x2` | `content compat sysext sysext2` | both naming sets (`sc gc se1 se2 xdv x1 x2` and `content compat sysext sysext2 syscache gamecache dashboard`) |
-| Drive with 4096-byte sectors | ❔ | ❔ | ✅ tested with a simulated device (format, copy, backup, try-out changes, CLI `put` and `get`) |
+| Console hard drive | ✅ (`--table hd`, the default) | ✅ | ✅ |
+| Image of a drive or a partition | ✅ (plain file, `--table file`) | ✅ | ✅ |
+| USB stick a console set up | ✅ (`--table usb`; fixed in 1.17) | ❌ | ✅ (the `Xbox360` folder with the `Data0000...` files) |
+| Memory unit (MU) | ✅ (`--table mu`) | ❌ | ✅ (recognized; not tried on a real one) |
+| Devkit drive | ✅ (`--table kit`) | ❌ | ✅ (recognized; not tried on a real one) |
+| Force offset and size | ✅ (`--offset`, `--size`; the size only with `--offset` or on an image) | ❌ (`info` shows the offsets, but they can't be set) | ✅ (`--offset`, `--size`) |
+| Partition names | `sc gc se1 se2 xdv x1 x2` | `content compat sysext sysext2` and aliases (`syscache` and `gamecache` are listed, but they aren't FATX) | both sets of names (`sc gc se1 se2 xdv x1 x2` and `content compat sysext sysext2 syscache gamecache dashboard`) |
+| Security sector (serial and the sectors the console may use) | ❌ (doesn't read it) | ✅ | ✅ |
+| Drive with 4096-byte sectors | ❔ (its code uses a fixed 512-byte block) | 🟡 (its device layer completes single sectors by reading, changing and writing; no tests with a 4096 drive) | ✅ tested with a simulated drive (format, copy, backup, trial changes, CLI `put` and `get`) |
 
 ### Files
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| List | through the mount | ✅ `ls` | ✅ `ls`, with `-l` |
-| Copy from drive to PC | through the mount | ✅ `get` | ✅ `get`; skips damaged looping folders; tolerant mode reports unreadable sectors |
-| Copy from PC to drive | through the mount | ✅ `put` | ✅ `put`; `--dry-run`, and `--verify` rereads and compares SHA-256 |
-| Create folders, delete, move | through the mount | ❔ | ✅ `mkdir`, `rm -r`, `mv` |
-| Names longer than 42 characters | ✅ `--cutname` (truncates; names may collide) | ❔ | ✅ `--cutname` (shortens with a code derived from the full name, avoiding collisions) |
-| PC symbolic links | ❔ | ❔ | skipped and counted as a failure; never followed |
+| List | through the mount | ✅ `ls`, with `-l` | ✅ `ls`, with `-l` |
+| Copy from the drive to the PC | through the mount | ✅ `get` | ✅ `get`; skips damaged folders that loop; tolerant mode with a report of unreadable sectors |
+| Copy from the PC to the drive | through the mount | ✅ `put` | ✅ `put`; `--dry-run`, and `--verify`, which reads back and compares SHA-256 |
+| Make a folder, delete, move | through the mount | ✅ `mkdir`, `rm -r`, `mv` | ✅ `mkdir`, `rm -r`, `mv` |
+| Names longer than 42 characters | ✅ `--cutname` (truncates; can repeat names) | ❌ | ✅ `--cutname` (shortens with a code from the full name, so they don't repeat) |
+| Symbolic links on the PC | ❌ (doesn't implement FUSE's `symlink` operation) | ❔ (the code doesn't treat them apart) | skipped and counted as a failure, never followed |
 
 ### Mounting
 
 | | FATX | Original | This version |
 |---|---|---|---|
 | Read-only | ✅ `-t` | ✅ (default) | ✅ (default) |
-| Read/write | ✅ | ✅ `--rw` | ✅ `--rw` |
+| Read and write | ✅ | ✅ `--rw` | ✅ `--rw` |
 | Drive letter (Windows) | — | ✅ `--letter` | ✅ `--letter` |
-| Mount folder (Linux/macOS) | ✅ | ✅ | ✅ `--folder` (with checks that it can be used) |
-| Owner and permissions | ✅ `--uid --gid --mask` | ❔ | ✅ `--uid --gid --mask` |
-| FUSE options (`-o`) | ✅ | ❔ | ✅ |
-| Background mode | ✅ (detached by default; `-f` disables it) | ❔ | ✅ `--background` with `--log` |
-| Unmount after a delay | ❌ | ✅ `--hold` | ✅ `--hold` |
-| Try changes without writing to the drive | ✅ `--diff` | ❔ | ✅ `--diff`, plus try-out mode in the GUI |
-| **Show deleted files inside the mount** | ✅ `fusefatx -r` | ❌ | ❌ (see the gaps below) |
+| Mount folder (Linux/macOS) | ✅ | ✅ `--folder` | ✅ `--folder` (with checks that it can be used) |
+| All partitions at once | ❌ (one per mount) | ✅ `all` | ✅ `all` |
+| Owner and permissions | ✅ `--uid --gid --mask` | ❌ | ✅ `--uid --gid --mask` |
+| FUSE options (`-o`) | ✅ | ❌ | ✅ |
+| Background | ✅ (detaches by default; `-f` prevents it) | ❌ (stays in the foreground; Enter or Ctrl+C unmounts) | ✅ `--background` with `--log` |
+| Unmount only after some time | ❌ | ✅ `--hold` | ✅ `--hold` |
+| Try changes without writing to the drive | ✅ `--diff` | ❌ | ✅ `--diff`, and the window has a trial mode |
+| **See deleted files inside the mount** | ✅ `fusefatx -r` | ❌ | ❌ (see the gaps, below) |
 
 ### Formatting
 
 | | FATX | Original | This version |
 |---|---|---|---|
 | Create a file system | ✅ `mkfs.fatx` | ✅ `format` | ✅ `format` |
-| Choose partitions | ✅ `-p` | ✅ `--partitions` | ✅ `--partitions` |
-| Format the whole drive as a console does (all partitions) | 🟡 (per partition) | ✅ `--all` | ✅ `--all` |
-| Xbox 1 compatibility partition only | ✅ `-p x1` | ✅ `--partitions compat` | ✅ |
-| Cluster size | ✅ `-c` | ❔ | ✅ `--cluster-size` |
-| Label | ✅ `-l` | ❔ | ✅ `--label` |
-| Limit Content partition size | ❔ | ❔ | ✅ `--content-size` |
+| Choose a partition | ✅ `-p` | ✅ `--partitions` | ✅ `--partitions` |
+| Whole drive as a console does (all partitions) | 🟡 (one partition at a time) | ✅ `--all` (and `--whole`) | ✅ `--all` (and `--whole`) |
+| Only the Xbox 1 compatibility partition | ✅ `-p x1` | ✅ `--partitions compat` | ✅ |
+| Cluster size | ✅ `-c` (in 512-byte sectors; the default on small partitions can be under 4 KiB, see section 6) | ✅ `--cluster-size` | ✅ `--cluster-size` (4 KiB to 64 KiB) |
+| Label | ✅ `-l` | ✅ `--label` | ✅ `--label` |
+| Limit the size of Content | 🟡 `--size` (only with `--offset` or on an image) | ✅ `--content-size` | ✅ `--content-size` |
 | Dry run | ✅ `-t` | ✅ `--dry-run` | ✅ `--dry-run` |
-| Prompts / automatic mode | `-a`, `-n`, `-y` | asks for `disk N`; `--confirm` | asks for `disk N` or `yes`; `--confirm`, `--yes` |
-| Empty image for practice | ❔ | ✅ `new-image` | ✅ `new-image` |
+| Questions / automatic | `-a`, `-n`, `-y` | asks you to type `disk N`; `--confirm`, `--yes` | asks you to type `disk N` or `yes`; `--confirm`, `--yes` |
+| Empty image to practise on | 🟡 formats an existing plain file (`--table file`); I didn't see a command that creates it | ✅ `new-image` | ✅ `new-image` |
 
 ### Volume label
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| View and change | ✅ `label.fatx` | ❔ | ✅ `label` (and a GUI button) |
+| View | ✅ `label.fatx` | ✅ (shown by `info` and the window) | ✅ `label` (and a button in the window) |
+| Change after formatting | ✅ `label.fatx -l` | ❌ (only set when formatting with `--label`) | ✅ `label` |
 
 ### Backups
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| Full backup to a file | ❌ | ✅ `backup` | ✅ `backup` |
-| Checksum and verification | ❌ | ✅ `.sha256`, checked during restore | ✅ same, and rereads the backup after clearing the system cache |
-| Skip empty regions | ❌ | ✅ | ✅ (`--no-sparse` stores them) |
-| Restore to another drive | ❌ | ✅ `restore`, `--keep-header` | ✅ same, and checks the destination size |
-| Failing drive: continue and report | ❌ | ❔ | ✅ two-pass `--tolerate-read-errors`, unreadable-sector report, incomplete-backup marker and unreadable-data limit |
-| Between 512- and 4096-byte devices | ❔ | ❔ | ✅ tested in both directions |
+| Full copy to a file | ❌ | ✅ `backup` | ✅ `backup` |
+| Checksum and verification | ❌ | ✅ `.sha256`, checked on restore | ✅ the same, and reads the copy back after dropping the system cache |
+| Doesn't store the empty parts | ❌ | ✅ (`--no-sparse` stores them) | ✅ (`--no-sparse` stores them) |
+| Restore to another drive | ❌ | ✅ `restore`, `--keep-header`; requires the target not to be smaller | ✅ the same |
+| Failing drive: carry on and warn | ❌ | ❌ | ✅ `--tolerate-read-errors` in two passes, report of unreadable sectors, copy marked incomplete, a cap on the unreadable |
+| Between 512 and 4096 drives | ❌ | 🟡 (the code handles single sectors; no tests cover it) | ✅ tested both ways |
 
 ### Check and repair
 
 | | FATX | Original | This version |
 |---|---|---|---|
 | Check without changing anything | ✅ `fsck.fatx -t` | ✅ `fsck` | ✅ `fsck` |
-| Repair | ✅ `fsck.fatx` (fixes what it finds; the manual does not list what) | ❔ (repair is not documented) | ✅ `fsck --fix`, asking about each repair |
-| Automatic mode | ✅ `-a` | ❔ | ✅ `--auto` (only non-destructive repairs); `--yes`; `--no` |
-| Broken chains, sizes, shared clusters | ✅ (generally) | ❔ | ✅ truncate, correct size, make a private copy, clear |
-| Orphaned clusters | 🟡 `unrm.fatx` recovers lost FAT chains (`--nofat` disables it); FATX's `TODO` says `fsck` does not yet scan every block for lost entries | ❔ | ✅ moved to `lost_found` as `FILE000`...; freeing them is a separate option and never automatic |
-| Unreadable folder (impossible filename lengths) | ❔ | ❔ | ✅ mark entries as deleted |
-| Unrecoverable folder | ❔ | ❔ | ✅ remove it from the tree while preserving its clusters and a note in `lost_found/README.txt` |
-| Folder with more than 4096 entries | ❔ | ❔ | ✅ truncate after the 4096 entries the console reads |
-| Disable FAT checking | ✅ `-f` | ❔ | ❌ |
-| Repair tests with random damage | ❔ | ❔ | ✅ up to 20,000 damaged volumes per test run |
+| Repair | ✅ `fsck.fatx` (fixes what it finds; the manual doesn't say what) | 🟡 `fsck --fix` only frees orphaned clusters; it reports the rest but doesn't fix it | ✅ `fsck --fix`, asking before every repair |
+| Automatic mode | ✅ `-a` (and `-y`, `-n`) | ❌ (`--fix` is all or nothing) | ✅ `--auto` (only what loses nothing); `--yes`; `--no` |
+| Broken chains, sizes, shared clusters | ✅ (in general) | ❌ (detects them, doesn't repair) | ✅ cut, set the size, own copy, empty |
+| Clusters that belong to nobody | 🟡 `unrm.fatx` recovers lost chains from the FAT (`--nofat` turns it off); FATX's `TODO` says `fsck` doesn't yet scan every block for lost entries | 🟡 frees them (loses them) | ✅ moved to `lost_found` as `FILE000`...; freeing them is a separate option and never automatic |
+| Unreadable folder (entries with an impossible name) | ❔ | ❌ (only reports that it can't read it) | ✅ mark the entries as deleted |
+| Unreadable folder that can't be saved | ❔ | ❌ | ✅ take it out of the tree, keeping its clusters and a note in `lost_found/README.txt` |
+| Folder with more than 4096 entries | ❔ | ❌ | ✅ end it after the 4096 the console reads |
+| Turn off the FAT check | ✅ `-f` | ❌ | ❌ |
+| Repair tests with random damage | ❔ | ❌ | ✅ up to 20,000 damaged volumes per test |
 
 ### Recover deleted files
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| Find deleted files | ✅ `unrm.fatx` | ❌ | ✅ `recover` |
-| How clusters are guessed | ✅ from the first cluster, using free clusters until the size is met; date is preferred (`--nodate` disables it) | — | ✅ same approach, and candidates are compared without taking clusters away from each other |
-| Confidence level | ❔ (manual does not describe levels) | — | ✅ `intact`, `scattered`, `contested`, `lost` |
-| Recover to a PC folder | ✅ `--local` (does not write to the drive) | — | ✅ `--extract`, with a report for each file's confidence |
-| **Restore in place inside the volume** | ✅ (default for `unrm`) | — | ❌ (pending) |
-| Include leaked cluster chains | ✅ (`--nolost` disables it) | — | ✅ (`--no-leaked-chains` disables it) |
+| Look for deleted files | ✅ `unrm.fatx` | ❌ | ✅ `recover` |
+| How it guesses the clusters | ✅ from the first one, the free ones until the size is reached; the date decides (`--nodate` turns it off) | — | ✅ the same, and files are compared with each other without taking clusters from either |
+| Says how sure it is of each one | ❔ (the manual doesn't mention levels) | — | ✅ `intact`, `scattered`, `contested`, `lost` |
+| Recover to a folder on the PC | ✅ `--local` (doesn't write to the drive) | — | ✅ `--extract`, with a report of what each file is worth |
+| **Restore in place inside the volume** | ✅ (default in `unrm`) | — | ❌ (pending) |
+| Include loose cluster chains | ✅ (`--nolost` turns it off) | — | ✅ (`--no-leaked-chains` turns it off) |
 | Never writes to the drive | only with `-l` or `-t` | — | ✅ always |
-| Loops on folders that point to themselves | ❔ | — | ✅ fixed (it used to) |
+| Loops on folders that point at themselves | ❔ | — | ✅ fixed (it used to) |
 
-### Try changes before writing them
+### Trying changes before writing them
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| Separate changes file (`--diff`) | ✅ in all programs (drive is untouched) | ❔ | ✅ in all commands |
-| Review proposed changes | ❔ (manual does not describe a review method) | ❔ | ✅ `diff list` (added, changed, removed) |
-| Apply to the drive | ❔ | ❔ | ✅ `diff apply`, after a verified full-drive backup; can resume after interruption |
-| Discard | ❔ | ❔ | ✅ `diff discard` |
-| Works for same drive on another port/adapter (512/4096) | ❔ | ❔ | ✅ |
-| Undo applied changes | ❔ | ❔ | ❌ (pending) |
+| Separate changes file (`--diff`) | ✅ in all its programs (the drive isn't touched) | ❌ | ✅ in every command |
+| See what would change | ❔ (I found no program that reviews it) | ❌ | ✅ `diff list` (added, changed, removed) |
+| Apply it to the drive | ❔ (I found no program that applies it) | ❌ | ✅ `diff apply`, after a verified copy of the whole drive; can be resumed if cut off |
+| Discard it | ❔ | ❌ | ✅ `diff discard` |
+| Works for the same drive through another port or adapter (512/4096) | ❔ | ❌ | ✅ |
+| Undo what was applied | ❔ | ❌ | ❌ (pending) |
 
 ### Safety
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| Refuses to write to the system drive or a drive with mounted volumes | ❔ | ✅ (`--allow-pc-disk` bypasses it) | ✅ same |
-| Requires typing the drive name before erasing | ❔ | ✅ | ✅ |
-| Refuses writes to a volume with structural errors | ❔ | ❔ | ✅ (copying data off is still allowed) |
-| Exit codes | combined flags (0, 8, 16 and FUSE codes) | ❔ | 0, 1, 2 and 130 |
+| Refuses to write to the system disk or to disks with mounted volumes | ❔ | ✅ (`--allow-pc-disk` skips it) | ✅ the same |
+| You have to type the disk name to erase | ❔ (it asks first; `-y`, `-n` and `-a` answer for you) | ✅ | ✅ |
+| Refuses to write to a volume with structural errors | ❔ | ❌ | ✅ (copying data out is still allowed) |
+| Exit codes | a sum of conditions (0, 8, 16, and FUSE's) | 0, 1, 2 and 130 | 0, 1, 2 and 130 |
 
 ### Code and test quality
 
 | | FATX | Original | This version |
 |---|---|---|---|
-| Tests | ✅ unit and integration (`tests/`: context, device, disk map, entries, partition, FUSE...) | ✅ (`cargo test` in README; count ❔) | ✅ 526 (core 323, CLI 96, mount 31, platform 30, GUI 46) |
-| Memory and concurrency analysis | ✅ coverage, dead code, sanitizers, memcheck, helgrind, drd | mostly n/a (Rust) | mostly n/a (Rust; no `unsafe` on Linux/macOS is compiler-enforced; 10 explicit Windows FFI `unsafe` expressions remain isolated) |
-| Fuzzing | ❔ | ❔ | ✅ `cargo-fuzz`: scanner, volume (including repair), changes reader and preferences; found and fixed a real loop |
-| Simulated failing drive / power loss | ❔ | ❔ | ✅ |
-| Simulated 4096-byte sectors | ❔ | ❔ | ✅ |
-| Tested on physical hardware | ❔ | the author says partly (see README) | the author says partly; **this review did not test hardware** |
+| Tests | ✅ 581 cases (googletest, 9 files in `tests/`) and integration scripts | ✅ 225 (core 158, CLI 27, platform 22, GUI 14, mount 4) | ✅ 528 (core 324, CLI 97, mount 31, platform 30, GUI 46) |
+| Memory and concurrency analysis | ✅ coverage, dead code, sanitizers, memcheck, helgrind, drd | n.a. (Rust) | n.a. (Rust) |
+| `unsafe` code | n.a. (C++) | 25 blocks, also on Linux and macOS; no `forbid`/`deny(unsafe_code)` | 10 blocks, all Windows-only and isolated; the compiler forbids it in the rest of the crates (`forbid`/`deny(unsafe_code)`) |
+| Fuzzing | ❔ | ❌ | ✅ `cargo-fuzz`: scanner, volume (with repair), changes-file reader and settings reader; found and fixed a real loop |
+| Simulated failing drive / power cut | ❔ | ❌ | ✅ |
+| Simulated 4096-byte sectors | ❔ | ❌ | ✅ |
+| Test coverage measured | ✅ (`generate_coverage.py`) | ❌ | ✅ (`scripts/coverage.sh` and the `coverage.yml` workflow) |
+| Tested on real hardware | ❔ | the author claims it, in part (see its README) | the author claims it, in part; **this review tested nothing on hardware** |
 
-## 3. What FATX has that this version still does not
+## 3. What FATX does and this version doesn't yet
 
-These are explicit gaps; they avoid implying that this version covers everything:
+Honest gaps, so nobody assumes this version covers everything:
 
-1. **Show deleted files inside the mount** (`fusefatx -r`): deleted files appear in a read-only folder and can be copied with a file manager. Here, `recover` lists and extracts them, but the mount does not show them.
-2. **Restore a deleted file in place** inside the volume (`unrm.fatx` without `--local`). Here, deleted files can only be extracted to the PC.
-3. **Choose deleted-file recovery behavior from the command line** (`--nodate`: do not prefer dates; `--nofat`: do not recover lost chains). Here there is `--no-leaked-chains`, but no date preference option.
-4. **Disable FAT checking** in `fsck` (`-f`), useful when the FAT itself is damaged and the user wants to inspect the rest.
-5. **Answer yes or no to every format prompt** (`mkfs -y` and `-n`): this version has `--yes` and typed confirmation, but no `-n` equivalent.
-6. **Combined exit codes** using sums (8 operational, 16 usage), which let scripts distinguish causes.
-7. **Memory-quality checks** (valgrind, helgrind, drd, sanitizers). Most do not apply to Rust, but this project has 10 explicit Windows FFI `unsafe` expressions, isolated in Windows-specific modules and not checked with sanitizers.
+1. **See deleted files inside the mount** (`fusefatx -r`): deleted files appear in a folder, read-only, and are copied with
+   the file explorer. Here `recover` lists and extracts them, but the mount doesn't show them.
+2. **Restore a deleted file in place**, inside the volume (`unrm.fatx` without `--local`). Here they are only extracted to
+   the PC.
+3. **Choose on the command line how recovery works** (`--nodate`: don't prefer by date; `--nofat`: don't recover lost
+   chains from the FAT; `--nolost`: don't keep lost chains). Here there is `--no-leaked-chains` but no date control.
+4. **Turn off the FAT check** in `fsck` (`-f`), useful when the FAT is what is damaged and you want to see the rest.
+5. **Answer `no` to everything at once** (`-n`) when formatting: here there are `--yes` and the typed confirmation, but no
+   `-n`.
+6. **A summed exit code** (8 operational, 16 usage), which lets a script tell causes apart.
+7. **Single thread (`-s`) and FUSE debugging (`-d`)** when mounting.
+8. **Memory-quality review** (valgrind, helgrind, drd, sanitizers). In Rust most of it doesn't apply: this version has 10
+   `unsafe` blocks, all Windows-only and in isolated modules that haven't gone through sanitizers.
 
-## 4. What this version has that the other two do not document
+## 4. What this version adds
 
-- **Try-out changes** with review (`diff list`), application after a verified backup with resume support (`diff apply`), and discard (`diff discard`), using drive identity that does not depend on the port or adapter.
-- **Rescue-oriented repair:** mark impossible entries, truncate folders with more than 4096 entries, remove an unreadable folder while preserving everything in `lost_found` and leaving a note; with random-damage tests.
-- **Deleted-file recovery with confidence levels** and a per-file report, without ever writing to the drive.
-- **Backups tolerant of a failing drive**, marked incomplete, and restore refuses to clone an incomplete backup unless explicitly allowed.
-- **`get` tolerant of unreadable sectors**, requesting each sector only once.
-- **`put --verify`**, which rereads and compares every file using SHA-256 and checks the volume from scratch.
-- **All operations tested with 4096-byte sectors** (simulated drive) and between 512- and 4096-byte adapters.
-- **Build, GUI and CLI guides** in Spanish and English, plus a physical-drive test plan.
-- **Fuzzing** and random-damage tests.
+Checked in the original's code and in FATX's manuals and code. In parentheses, who else has it.
+
+- **Opening USB sticks, memory units and devkit drives** (FATX too; the original doesn't open them).
+- **Trying changes** with review (`diff list`), application behind a verified and resumable copy (`diff apply`) and
+  discarding (`diff discard`), with a drive identity that doesn't depend on the port or adapter (FATX has `--diff`, but I
+  found nothing to review or apply the file; the original has none of this).
+- **Repair with rescue**: mark impossible entries, end folders of more than 4096 entries, take an unreadable folder out
+  keeping everything it held in `lost_found` and leave a note; with random-damage tests (FATX also repairs, but its manual
+  doesn't say what; the original's `fsck --fix` only frees orphaned clusters).
+- **Recovering deleted files with confidence levels** and a per-file report, never writing to the drive (FATX recovers,
+  without levels; the original doesn't recover).
+- **Backups that tolerate a failing drive**, marked incomplete, and a restore that refuses to clone an incomplete copy
+  unless you accept it (neither of the other two).
+- **`get` that tolerates unreadable sectors**, asking for each sector once (neither of the other two).
+- **`put --verify`**, which reads back and compares every file with its SHA-256 and checks the volume from scratch
+  (neither of the other two).
+- **Refusing to write to a volume with structural errors**, while still letting you copy data out (the original doesn't;
+  in FATX I didn't verify).
+- **Everything tested with 4096-byte sectors** (simulated drive) and between 512 and 4096 adapters (neither of the other
+  two).
+- **Background mounting, with owner, permissions and FUSE options** (FATX too; the original doesn't).
+- **Changing the label of an already formatted volume** with `label` (FATX too; the original only sets it when
+  formatting).
+- **A build guide, a window guide and a command-line guide** in Spanish and English, and a physical-drive test plan
+  (neither of the other two).
+- **Fuzzing, continuous integration and coverage measurement** (neither of the other two; FATX has coverage and analysis
+  scripts, but no CI configuration in the package).
 
 ## 5. Features not yet implemented, by project
 
 ### FATX: its own `TODO`
 
-| `TODO` item | In original? | In this version? |
+| `TODO` item | does the original have it? | does this version have it? |
 |---|---|---|
-| Scan every block in `fsck` to find lost entries | ❌ | ❌ (moves orphaned cluster chains to `lost_found`, but does not search the entire disk for detached directory entries) |
-| Parallelize startup scanning | ❌ | ❌ (walks are sequential) |
-| Transactional operations | ❌ | 🟡 `diff apply` can resume and power-loss tests exist, but normal volume writes have no barriers between data, FAT and directory entries (pending) |
+| Scan every block in `fsck` to find lost entries | ❌ | ❌ (moves clusters that belong to nobody to `lost_found`, but doesn't look for loose directory entries across the whole drive) |
+| Parallelize the startup scan | ❌ | ❌ (the walks are sequential) |
+| Operations by transactions | ❌ | 🟡 `diff apply` can be resumed and there are power-cut tests, but the volume's normal write path has no barriers between data, FAT and entries (pending) |
 | `defrag.fatx` (defragment) | ❌ | ❌ |
 | `resize.fatx` (resize a partition) | ❌ | ❌ |
 
-### This version: remaining work-list items
+### This version: what is left of its work list
 
 | item | status |
 |---|---|
-| Restore deleted files in place, and recovery dialog in the GUI | pending |
+| Restore deleted files in place, and a recovery dialog in the window | pending |
 | `--json` output for scripts | pending |
-| `diff undo` (undo applied changes by copying back only modified blocks) | pending |
-| Typed core API (review, apply, discard), so the GUI does not parse CLI text | pending |
-| Privilege helper (`polkit`/`pkexec`) for the GUI | pending (group and `udev` rule cover the need) |
-| Faster `diff list` (skip files that do not touch changed blocks) | pending (currently reads everything) |
-| `ddrescue`-style recovery: resumable map, retries, reverse reading, more passes | partial (two passes, report and limit) |
-| Volume write ordering with barriers and 4096-byte blocks | pending |
-| Built-in file browser in the GUI, and GUI support for `fsck --fix`, `recover`, `get` and `put` | pending |
+| `diff undo` (undo what was applied by copying back only what changed) | pending |
+| A typed API in the core (review, apply, discard), so nothing has to read the CLI's text | pending |
+| A privileged helper (polkit/`pkexec`) for the window | pending (the group and the `udev` rule cover the need) |
+| A fast `diff list` (skip files that don't touch changed blocks) | pending (today it reads everything) |
+| `ddrescue`-style recovery: a map to resume, retries, reverse reading, more passes | partial (two passes, report, cap) |
+| Volume write ordering with barriers, and 4096-byte blocks | pending |
+| A built-in explorer in the window, and `fsck --fix`, `recover`, `get`, `put` in the window | pending |
 
-### Original: what its README does not mention
+### The original: what it has and what it doesn't
 
-Items marked ❔ in the tables are not documented, not known to be absent: `mkdir`, `rm`, `mv`, `label`, `fsck` repair, deleted-file recovery, a changes file, read-error-tolerant backup and write verification.
+Now checked in its code (before this review only its README was known):
 
-## 6. What none of the three has, and might be worth adding
+- **Has:** `list`, `info`, `fsck` (with `--fix`, which frees orphaned clusters), `ls`, `get`, `put`, `mkdir`, `rm`, `mv`,
+  `format` (with `--label`, `--cluster-size`, `--content-size`), `new-image`, `backup`, `restore` and `mount` (with `--rw`,
+  `--letter`, `--folder`, `--hold`, `all`).
+- **Doesn't have:** USB sticks, memory units or devkit drives; `--offset` and `--size`; a `label` command; `--uid`,
+  `--gid`, `--mask`, `-o` or `--background` when mounting; `--cutname`; the changes file (`--diff`); `recover`; backups or
+  `get` that tolerate read errors; repairs beyond freeing clusters; fuzzing or continuous integration.
 
-These are **my suggestions**, not commitments or decisions already made. They are ordered by expected value relative to effort; none has been started.
+## 6. On-disk format differences: free60, FATX and this version
 
-| suggestion | what it would do | effort and risk |
+What each program writes to the disk is not identical. This table sets three things side by side: what the free60 wiki
+says, what FATX 1.20's code does and what this version does. **It is reading code and a wiki: none of the three columns
+was checked against a real drive.**
+
+| point | free60 | FATX 1.20 | this version |
+|---|---|---|---|
+| Month and day of a date | "same format as FAT" (month 1–12, day 1–31) | stores month−1 and day−1 | as FAT |
+| Seconds of a time | "bits 4–0 the seconds", in FAT format (in FAT, units of 2 s; the wiki doesn't spell it out) | 0–31 as is, not multiplied | units of 2 s, as FAT |
+| Which field is which | `0x34` creation, `0x38` last write, `0x3C` last access | `0x34` creation, **`0x38` access, `0x3C` write** | as free60 |
+| Smallest cluster size | the console rejects the volume if the cluster is under 4 KiB (4 KiB to 64 KiB) | its `mkfs` picks clusters of 512 B to 2 KiB on small partitions | the CLI only accepts 4 KiB to 64 KiB; any size is accepted when opening |
+| System cache of a memory unit | SFCX | treats it as FATX | treats it as FATX (not tried on a real unit) |
+| 16-bit or 32-bit FAT | 16-bit if `L/spc + 1 < 0xFFF0` | 16-bit if `L/spc < 0xFFF0` (no `+1`) | as free60 |
+| FAT size and where the data starts | `round_up(max_clusters × entry, 0x1000)` | gives the same result | as free60 |
+| Characters allowed in a name | letters, digits and `$ . _` and space observed on real drives | letters, digits, space, `!#$%&'()-.@[]^_{}~` and the backtick | the same set as FATX |
+| Limits: 42-character name, 240-character path, 4096 entries per folder, under 4 GiB per file | ✅ | only the 42-character one, as far as I saw | ✅ all four |
+| Security sector (`0x2000`): serial, firmware, model and sectors | serial `0x0`, firmware `0x14`, model `0x1C`, sectors `0x58` | doesn't read it | reads serial and sectors; not firmware or model |
+| `Data0000` header on a USB stick (ID `0x228`, certificate `0x23C`, size `0x240`, speeds `0x248`/`0x24A`) | ✅ describes all of them | ❔ I didn't check | reads only the size |
+
+What to take from this:
+
+1. **Don't copy FATX's date handling or its `0x38`/`0x3C` field order.** On both points FATX contradicts free60, and this
+   version follows free60. FATX on SourceForge may be wrong, or the wiki may be, or the console may do something different
+   from both. What settles it is comparing the dates on a USB stick that a real console formatted and filled (`ls -l`
+   here against what the console's panel shows).
+2. **Cluster size:** this version already avoids the problem; it is one more reason not to copy `mkfs.fatx`'s cluster
+   choice on small partitions.
+3. **Memory units:** if the system cache is SFCX and not FATX, `format --all` on a memory unit would be writing an `XTAF`
+   header where the console expects something else. It needs trying on a real unit, or that partition should be left out
+   of formatting.
+
+## 7. What none of the three has, and would be worth having
+
+These are **my proposals**, not commitments or decisions already made. They are ordered by what I think they give for the
+effort; none has been started.
+
+| proposal | what it would be for | effort and risk |
 |---|---|---|
-| **Resize and clone to a larger drive** (FATX's `resize.fatx` TODO, envisioned as “move my drive to a bigger one”) | a common console-drive need: upgrade to a larger disk without losing data | high; very delicate because the FAT and clusters must move. It would build on try-out mode and verified backups |
-| **Machine-readable output and a stable API** (`--json` and a typed module) | automate tasks and stop the GUI from parsing CLI text | medium; already on the work list |
-| **Show deleted files in the mount** like `fusefatx -r`, and **restore them in place** | browse and recover from any file manager without going through the PC | medium; in-place restore is the risky part |
-| **Safe write ordering** (barriers between data, FAT and entries) and an **operation log** | help a power loss leave orphaned clusters rather than damaged folders, and show what happened | high; affects the write core |
-| **Lost-entry scanner** (FATX TODO item) | recover names and structure when a folder is lost, without relying on a healthy directory tree | medium-high |
-| **Compare two drives or images** and **sync only changed data** | verify that a backup is identical or update a drive without copying everything | medium |
-| **Directory hash manifests** (create and verify a SHA-256 list for a drive folder) | detect silent corruption in games and saves over time | low-medium |
-| **Recognize content** (game name from Title ID; STFS packages: title, type, size, thumbnail) | show “Halo 3” instead of `4D5307E6`, and select what to copy or delete | medium; requires reading package formats without third-party code |
-| **Drive health** (read SMART and warn before operating on a failing drive) | decide to make a tolerant backup before it is too late | low-medium; depends on OS and adapter |
-| **System packages and installers** (AUR, `.deb`, Windows installer and signed binaries; this fork already has CI, six-platform release archives and SHA-256 checksums) | avoid requiring users to build it themselves | low, but ongoing |
-| **GUI translation** (the window is currently English-only) | reach more users | low-medium |
-| **Parallel scanning** (FATX TODO item) | speed up scans of drives with many folders | medium |
-| **Defragmentation** (FATX's `defrag.fatx` TODO) | improve reads on heavily used drives | high; limited benefit on modern drives |
+| **Resize and clone to a bigger drive** (the `resize.fatx` of FATX's `TODO`, seen as "move my drive to a bigger one") | the most requested use of console drives: switching to a bigger one without losing anything | high; the most delicate, the FAT and the clusters have to move. It would lean on the trial mode and the verified copy |
+| **Machine-readable output and a stable API** (`--json` and a typed module) | automating, and the window no longer reading the command line's text | medium; it is already on the list |
+| **Show deleted files in the mount**, like `fusefatx -r`, and **restore in place** | see and recover from any file explorer, and recover without going through the PC | medium; restoring in place is the risky part |
+| **Safe write ordering** (barriers between data, FAT and entries) and an **operations log** | a power cut leaves orphaned clusters, not damaged folders; being able to tell what was done | high; touches the write core |
+| **Lost-entry scanner** (the item from FATX's `TODO`) | recover names and structure when a folder was lost, without depending on a healthy tree | medium-high |
+| **Compare two drives or images** and **sync only what changed** | check that a copy is identical, or update one drive from another without copying everything | medium |
+| **Hash manifests of a tree** (create and verify a SHA-256 list of a folder on the drive) | detect silent corruption of games and saves over time | low-medium |
+| **Show more drive details in `info`**: model and firmware (security sector) and, on a USB stick, the device ID, who configured it (console or Microsoft) and the speeds | identify a drive or an image without opening the console; all read-only | low; the offsets are on free60 |
+| **Recognize the content** (game name from its Title ID, STFS packages: title, type, size, thumbnail) | people see "Halo 3", not `4D5307E6`; pick what to copy or delete | medium; the package format has to be read, with no third-party code |
+| **Drive health** (reading SMART and warning before working on a failing drive) | decide to make the tolerant copy before it's too late | low-medium; depends on the system and the adapter |
+| **System packages and installers** (AUR, `.deb`, a Windows installer and signed binaries; this fork already has continuous integration, Release archives for six targets and SHA-256 sums) | no need to build to use it | low, but constant |
+| **Interface translation** (the window is English only) | reach more people | low-medium |
+| **Parallel scanning** (the item from FATX's `TODO`) | large drives with many folders | medium |
+| **Defragmenting** (the `defrag.fatx` of the `TODO`) | better read times on heavily used drives | high; little benefit on modern drives |
 
-## 7. Which tool to use
+## 8. What to use for each thing
 
 | if you want to... | use |
 |---|---|
-| copy games to a drive and verify they arrived | this version (`put --verify`) or the original |
-| try a change before writing to a real drive | this version (`--diff`, `diff list`, `diff apply`) |
-| get data off a failing drive | this version (`backup --tolerate-read-errors`, `get --tolerate-read-errors`) |
-| repair a damaged volume | this version (`fsck --fix`) or FATX (`fsck.fatx`); back up first on a physical drive |
-| recover a deleted file | this version (`recover --extract`, with confidence levels) or FATX (`unrm.fatx`, including in-place); to see them in a file manager, use `fusefatx -r` |
-| mount on Linux using only the command line | FATX (`fusefatx`) or this version (`mount`) |
-| use a Windows GUI | this version or the original |
-| format or create an image for practice | any of the three |
+| copy games to a drive and make sure they arrived | this version (`put --verify`) or the original |
+| work with a USB stick, a memory unit or a devkit drive | this version or FATX (the original doesn't open them) |
+| try a change before writing it to the real drive | this version (`--diff`, `diff list`, `diff apply`) |
+| get your data off a failing drive | this version (`backup --tolerate-read-errors`, `get --tolerate-read-errors`) |
+| repair a damaged volume | this version (`fsck --fix`) or FATX (`fsck.fatx`); on a real drive, copy first |
+| recover a file you deleted | this version (`recover --extract`, with confidence levels) or FATX (`unrm.fatx`, also in place); and if you need to see them in the file explorer, `fusefatx -r` |
+| mount on Linux from the command line and nothing more | FATX (`fusefatx`) or this version (`mount`) |
+| a window on Windows | this version or the original |
+| format or create an image to practise on | any of the three |
 
-Before any operation that modifies a physical drive, make a backup and preferably rehearse with `--diff` or an image. This version was not tested on a physical drive in this review.
+Anything that changes a real drive: back up first, and better rehearse it with `--diff` or an image. In this review, this
+version was not tested on any real drive.

@@ -80,6 +80,7 @@ El fuzzing está programado una vez por semana (domingo a las 05:23 UTC). GitHub
 | Workflow | Cuándo se ejecuta | Qué hace |
 |---|---|---|
 | `CI` (`ci.yml`) | Push, pull request o ejecución manual | Linux x64: formato, Clippy y pruebas del workspace. Linux ARM64 y Windows x64/ARM64: compilan todo el workspace y los objetivos de prueba. macOS: comprueba `fx_core` y `fx_platform` (no la capa de montaje de macFUSE). |
+| `Coverage` (`coverage.yml`) | Push, pull request o ejecución manual | Linux x64: ejecuta todo el workspace con `cargo llvm-cov` y escribe en la página de la ejecución un resumen (por crate y los archivos con menos cobertura). Sube informes HTML, LCOV, JSON y de texto como artefacto disponible durante 14 días. Poca cobertura indica código que las pruebas no recorren; no prueba por sí sola que haya un defecto. |
 | `Scheduled fuzzing` (`fuzz.yml`) | Cada semana o manualmente | Ejecuta los cuatro objetivos de fuzzing durante una sesión limitada de 60 segundos cada uno. Si falla y existe una entrada que provoca el fallo, la sube como artefacto disponible durante 14 días. |
 | `Release` (`release.yml`) | Al subir una etiqueta `v*` | Compila paquetes para Linux, Windows, macOS Intel y macOS Apple Silicon, calcula sumas SHA-256 y publica una Release de GitHub. Las etiquetas con guion se marcan como versiones preliminares. |
 

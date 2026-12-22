@@ -115,7 +115,7 @@ cautious order.
 
 ## GitHub Actions
 
-The repository has three workflows under `.github/workflows/`. On a fork, enable Actions from the **Actions** tab before expecting workflows to run. See [GITHUB.md](GITHUB.md) for the fork workflow and release instructions.
+The repository has four workflows under `.github/workflows/`. On a fork, enable Actions from the **Actions** tab before expecting workflows to run. See [GITHUB.md](GITHUB.md) for the fork workflow and release instructions.
 
 | Workflow | Trigger | Checks or output |
 |---|---|---|

@@ -116,7 +116,7 @@ orden prudente.
 
 ## GitHub Actions
 
-El repositorio tiene tres workflows en `.github/workflows/`. En un fork, activa Actions desde la pestaña **Actions** antes de esperar que se ejecuten. Consulta [GITHUB.md](GITHUB.md) para ver cómo trabajar con el fork y publicar versiones.
+El repositorio tiene cuatro workflows en `.github/workflows/`. En un fork, activa Actions desde la pestaña **Actions** antes de esperar que se ejecuten. Consulta [GITHUB.md](GITHUB.md) para ver cómo trabajar con el fork y publicar versiones.
 
 | Workflow | Cuándo se ejecuta | Comprobaciones o resultado |
 |---|---|---|

@@ -80,6 +80,7 @@ The fuzzing schedule is once a week (Sunday at 05:23 UTC). Scheduled workflows i
 | Workflow | When it runs | What it does |
 |---|---|---|
 | `CI` (`ci.yml`) | Push, pull request, or manual run | Linux x64: formatting, Clippy and workspace tests. Linux ARM64 and Windows x64/ARM64: compile the full workspace and test targets. macOS: check `fx_core` and `fx_platform` (not the macFUSE mount layer). |
+| `Coverage` (`coverage.yml`) | Push, pull request, or manual run | Linux x64: runs the whole workspace under `cargo llvm-cov` and writes a summary (per crate and the files with the lowest coverage) to the run page. HTML, LCOV, JSON and text reports are uploaded as a 14-day artifact. Low coverage shows code the tests don't run; it is not proof of a defect. |
 | `Scheduled fuzzing` (`fuzz.yml`) | Weekly, or manually | Runs the four fuzz targets for a bounded 60-second session each. If a run fails and a crash input exists, it uploads that input as a 14-day artifact. |
 | `Release` (`release.yml`) | Push a `v*` tag | Builds Linux, Windows, macOS Intel and macOS Apple silicon packages, calculates SHA-256 checksums and publishes a GitHub Release. Tags with a hyphen are marked as pre-releases. |
 
